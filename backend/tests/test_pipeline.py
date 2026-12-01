@@ -309,3 +309,99 @@ def test_template_preserves_markdown_bold_for_experience_metrics():
 
     assert r"\textbf{Redis caching}" in rendered_tex
     assert r"\textbf{60\% to 22\%}" in rendered_tex
+
+
+def test_jd_exclusive_skill_extraction_and_empty_row_hiding():
+    master = load_default_master_resume()
+    jd = "Backend Engineer needing Go, Kafka, Terraform, Kubernetes, and PostgreSQL."
+
+    result = get_mock_tailored_response(master, jd)
+    skills = result.tailored_resume.skills
+
+    assert "Go" in skills.languages
+    assert "Kafka" in skills.backend_ai
+    assert "Terraform" in skills.cloud_data
+    assert "Kubernetes" in skills.cloud_data
+    assert "PostgreSQL" in skills.cloud_data
+    assert skills.frontend == []
+    assert "React" not in skills.frontend
+
+    rendered_tex = render_latex(result.tailored_resume)
+    assert r"\textbf{Frontend}" not in rendered_tex
+    assert r"\textbf{Languages}" in rendered_tex
+
+
+def test_gemini_compact_schema_expands_and_reuses_client(monkeypatch):
+    master = load_default_master_resume()
+    client_inits = 0
+
+    compact_payload = {
+        "target_organization": "AcmePay",
+        "extracted_jd_technologies": ["Go", "Kafka", "Kubernetes", "PostgreSQL", "CI/CD"],
+        "summary": "Backend Engineer with **18 months at Nielsen**, specializing in **Go**, **Kafka**, and **Kubernetes**.",
+        "skills": {
+            "backend_ai": ["Kafka"],
+            "frontend": [],
+            "languages": ["Go"],
+            "cloud_data": ["Kubernetes", "PostgreSQL"],
+            "practices": ["CI/CD"],
+        },
+        "experience_tech_stack": "Go, Kafka, Kubernetes, PostgreSQL, CI/CD",
+        "experience_bullets": [
+            "Diagnosed and resolved a **Kafka** consumer-group rebalance storm across **15 global markets** by tuning session timeouts and idempotent offsets.",
+            "Eliminated an intermittent **CI/CD** pipeline race condition and Docker layer-cache invalidation bottleneck, maintaining **99.95% uptime**.",
+            "Resolved **PostgreSQL** connection-pool exhaustion under p99 tail-latency spikes using **Go** worker pools.",
+            "Fixed **Kubernetes** zero-downtime rolling-update probe stalls during peak traffic across **12+ REST APIs**.",
+            "Mitigated dead-letter poison-pill loops in **Kafka** ingestion pipelines processing **10K+ daily jobs**.",
+        ],
+        "proposed_project": {
+            "name": "Event-Driven Telemetry Gateway (Proposed Concept)",
+            "tech_stack": "Go, Kafka, Kubernetes, PostgreSQL",
+            "bullets": [
+                "Proposed a **Go** and **Kafka** ingestion gateway with backpressure controls and idempotent **PostgreSQL** sinks.",
+                "Designed **Kubernetes** HPA scaling policies to prevent consumer lag during burst traffic.",
+            ],
+        },
+        "skills_reason": "Extracted only Go, Kafka, Kubernetes, PostgreSQL, and CI/CD from the JD.",
+        "experience_reason": "Rewrote Nielsen bullets around rare production issues using the JD stack.",
+        "project_1_reason": "Proposed a Go/Kafka concept aligned with the JD.",
+        "summary_reason": "Focused summary on Go, Kafka, and Nielsen production scale.",
+    }
+
+    class CompactModels:
+        def generate_content(self, **kwargs):
+            return type("Response", (), {"text": json.dumps(compact_payload)})()
+
+    class FakeClient:
+        def __init__(self, api_key, http_options=None):
+            nonlocal client_inits
+            client_inits += 1
+            self.models = CompactModels()
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-compact")
+    monkeypatch.setattr("google.genai.Client", FakeClient)
+
+    jd = "Looking for a Go and Kafka engineer with Kubernetes, PostgreSQL, and CI/CD."
+    res1 = tailor_resume_with_gemini(master, jd)
+    res2 = tailor_resume_with_gemini(master, jd)
+
+    assert client_inits == 1
+    assert res1.tailored_resume.basics.name == "SUNNY PATEL"
+    assert res1.tailored_resume.skills.frontend == []
+    assert res1.tailored_resume.skills.languages == ["Go"]
+    assert res1.tailored_resume.experience[0].tech_stack == "Go, Kafka, Kubernetes, PostgreSQL, CI/CD"
+    assert len(res1.tailored_resume.experience[0].bullets) == 5
+    assert res1.tailored_resume.projects[0].name.endswith("(Proposed Concept)")
+    assert len(res1.tailored_resume.projects) == 3
+    assert res2.tailored_resume.skills.backend_ai == ["Kafka"]
+
+    rendered = render_latex(res1.tailored_resume)
+    assert "Go, Kafka, Kubernetes, PostgreSQL, CI/CD" in rendered
+
+    org_mock = get_mock_tailored_response(
+        master,
+        "Payment platform needing Go, Kafka, PostgreSQL.",
+        organization_name="Stripe",
+    )
+    assert "Stripe-Style" in org_mock.tailored_resume.projects[0].name
+    assert org_mock.tailored_resume.experience[0].tech_stack == "Go, Kafka, PostgreSQL"

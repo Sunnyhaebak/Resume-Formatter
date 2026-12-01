@@ -89,20 +89,30 @@
 
 \begin{tabularx}{\linewidth}{@{}p{1.05in} X@{}}
 
+<% if skills.backend_ai %>
   \textbf{Backend \& AI} &
   << skills.backend_ai | join(', ') >> \\[0.5pt]
+<% endif %>
 
+<% if skills.frontend %>
   \textbf{Frontend} &
   << skills.frontend | join(', ') >> \\[0.5pt]
+<% endif %>
 
+<% if skills.languages %>
   \textbf{Languages} &
   << skills.languages | join(', ') >> \\[0.5pt]
+<% endif %>
 
+<% if skills.cloud_data %>
   \textbf{Cloud \& Data} &
   << skills.cloud_data | join(', ') >> \\[0.5pt]
+<% endif %>
 
+<% if skills.practices %>
   \textbf{Practices} &
   << skills.practices | join(', ') >> \\
+<% endif %>
 
 \end{tabularx}
 }
@@ -122,7 +132,11 @@
 {\fontsize{8.6}{9.5}\selectfont\textit{\color{subItalic}<< exp.duration >>}}
 \end{tabular*}
 
+<% if exp.tech_stack %>
+{\fontsize{8.3}{9.5}\selectfont\textbf{\color{techGray}<< exp.tech_stack >>}}\\[0.5pt]
+<% else %>
 \vspace{-2pt}
+<% endif %>
 
 \begin{itemize}\fontsize{8.7}{10.2}\selectfont
   <% for bullet in exp.bullets %>

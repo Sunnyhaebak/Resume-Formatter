@@ -4,8 +4,9 @@ import logging
 import random
 import re
 import time
-from typing import Optional
+from typing import Any, Optional
 from dotenv import load_dotenv
+from pydantic import BaseModel, Field
 
 from app.schemas import (
     MasterResume,
@@ -25,107 +26,191 @@ GEMINI_MODEL_CHAIN = (
     "gemini-3.6-flash",
 )
 
-SYSTEM_PROMPT = """You are an elite, truthful Executive Technical Resume Tailoring Engine specifically tailoring for Sunny Patel.
-Your goal is to tailor the candidate's verified Master Resume JSON to maximally align with the target Job Description (JD) and any Custom Instructions provided.
+_CLIENT_CACHE: dict[tuple[str, int], Any] = {}
+
+
+class _CompactProposedProject(BaseModel):
+    name: str = Field(description="Replica project title matching the target organization's core product or JD domain, ending with '(Proposed Concept)'")
+    tech_stack: str = Field(description="Comma-separated JD-preferred technologies used in this replica project")
+    bullets: list[str] = Field(description="Exactly 2 concise architectural bullets solving core domain problems with the JD stack")
+
+
+class _CompactTailorOutput(BaseModel):
+    target_organization: str = Field(
+        description="Name of the target organization/company extracted from the JD or metadata, or 'Unspecified' if none."
+    )
+    extracted_jd_technologies: list[str] = Field(
+        description="Exhaustive list of every technology, tool, framework, language, database, cloud service, and practice mentioned in the JD."
+    )
+    summary: str = Field(
+        description="2-3 line professional summary tailored to the JD with **bold** keywords and verified Nielsen scale."
+    )
+    skills: Skills = Field(
+        description="Populated EXCLUSIVELY with technologies extracted from the JD. Leave unmatched categories empty []."
+    )
+    experience_tech_stack: str = Field(
+        description="Comma-separated JD-aligned tech stack applied in the Nielsen experience section (mirrors the JD's preferred stack)."
+    )
+    experience_bullets: list[str] = Field(
+        description="5 to 6 (max 8) concise Nielsen bullets rewritten around JD requirements in rare production problem-solving style."
+    )
+    proposed_project: _CompactProposedProject
+    skills_reason: str = Field(description="1-sentence rationale for JD tech extraction and skill filtering.")
+    experience_reason: str = Field(description="1-sentence rationale for experience bullet rewriting.")
+    project_1_reason: str = Field(description="1-sentence rationale for the organization/JD replica Project 1 concept.")
+    summary_reason: str = Field(description="1-sentence rationale for the tailored summary.")
+
+
+SYSTEM_PROMPT = """You are an elite Executive Technical Resume Tailoring Engine for Sunny Patel.
+Your goal is to tailor the candidate's resume to maximize ATS and hiring-manager shortlisting for the target Job Description (JD) while keeping the resume strictly 1 page.
 
 CRITICAL RULES:
-0. BOLD PRESERVATION:
-   - Preserve every existing `**bold**` emphasis exactly from the Master Resume.
-   - Keep key achievements and metrics bold, especially Redis, 60% to 22%, 12+ REST APIs, 15 global markets, 226.4 million, 99.95% uptime, MCP server, FastAPI, and 33%.
-   - Use Markdown `**text**` around important keywords and metrics in summaries, skills, experience bullets, project bullets, and achievements. Do not bold entire sentences or ordinary words.
-1. ZERO FABRICATION:
-   - You MUST NOT invent fictional companies, job titles, start/end dates, or fake degrees.
-   - You may only use facts, experience, projects, and skills that exist in the Master Resume, with truthful reframing of architectural concepts.
-    - Project 1 is the sole exception
-    - Nielsen MUST contain at least 5 bullet points and at most the number supplied by the Master Resume (currently 8).
-    - Prefer 5. Use additional source-supported bullets up to 8 when the JD makes them relevant and the page still fits.
-   - Select and reorder bullets from the Master Resume to match the target JD; remove weaker or less relevant points instead of inventing facts.
-   - Rewrite each retained bullet truthfully around the JD's required technologies, impact metrics, and responsibilities.
-   - Enhance and reframe the phrasing with high-impact keywords (e.g., high-traffic production scale, 99.95% uptime, API throughput, Redis caching, distributed microservices) to deeply impress HR and hiring managers.
-3. PROJECTS - STRICTLY 3 PROJECTS:
-    - Project 1 is an AI-generated, JD-specific proposed project concept designed to demonstrate alignment with the target company's requirements.
-    - Use only technologies present in the verified Master Resume skills/project catalog and if needed then add 1 or 2 from the JD.
-    - Projects 2 and 3 MUST be selected from distinct verified GitHub repositories in the Master Resume, ranked by JD relevance, with their original repository links.
-4. TECHNICAL SKILLS:
-   - Reorder the technologies in Backend & AI, Languages, and Cloud & Data so that the skills matching the target JD appear first in each category.
-5. STRICT 1-PAGE SPACE BUDGET:
-   - Each bullet must be concise, dense, and impactful so the entire resume strictly fits on a single page.
-6. EXPLANATION OF CHANGES:
-   - In `changes_summary`, explain which Nielsen bullets were selected and why, describe exactly why Project 1 matches the target role, and document the skill reordering rationale.
+1. EXHAUSTIVE & EXCLUSIVE JD TECH-STACK EXTRACTION:
+   - Scan the entire JD and extract EVERY single technology, tool, framework, language, cloud service, database, and engineering practice mentioned into `extracted_jd_technologies` — do not miss any requested skill.
+   - Populate `skills` (`backend_ai`, `frontend`, `languages`, `cloud_data`, `practices`) using ONLY the extracted JD technologies. Remove unrelated technologies from the master profile so the skills section is 100% focused on the JD.
+   - If the JD mentions no technologies for a category (e.g., `frontend` on a pure backend role), return `[]` for that category.
+
+2. JD-DRIVEN ENGINEERING BULLETS & EXPERIENCE STACK:
+   - Populate `experience_tech_stack` with a concise, comma-separated list of the JD's primary technologies applied in the experience bullets.
+   - Use Sunny's Nielsen production experience (15 global markets, 226.4M records, 12+ REST APIs, 10K+ daily jobs, 99.95% uptime, Redis 60% to 22% CPU, SDK v2 to v3, OpenSearch/RAG, MCP/Langfuse 33% token reduction) as the scale and style reference.
+   - Write 5 to 6 dense, concise bullets (at most 8) that address EVERY key requirement in the JD using the exact extracted tech stack.
+   - CRITICAL: Ban generic duty statements ("Built CI/CD pipelines", "Developed REST APIs", "Implemented caching"). Frame each JD requirement around a rare, non-trivial production engineering problem diagnosed and resolved using that specific stack (e.g., intermittent pipeline race conditions, container layer-caching invalidation, zero-downtime rollback bottlenecks, Redis Cluster CROSSSLOT hash-slot errors, consumer rebalance storms, connection-pool exhaustion under p99 tail latency, schema serialization drift).
+   - Wrap key JD technologies, problem mechanisms, and metrics in Markdown `**bold**` (do not bold entire sentences).
+
+3. EXECUTIVE JD-ALIGNED SUMMARY & STRICT ORG/JD REPLICA PROJECT 1:
+   - Rewrite `summary` (2-3 crisp, executive lines) to position Sunny directly for the target role in the JD: mirror the JD's role focus (e.g., Backend, Distributed Systems, Full-Stack, AI/Platform Engineer), anchor with **18 months of production experience at Nielsen** (**15 global markets**, **99.95% uptime**), and weave in the top extracted JD technologies and architectural strengths. Bold key role focus, JD technologies, and metrics with `**bold**`.
+   - PROJECT 1 (`proposed_project`) MUST BE COMPLETELY INDEPENDENT of Sunny's GitHub repositories and past work — do NOT reuse or adapt any GitHub project.
+   - Analyze `target_organization` (from the metadata or JD text) and understand what that organization builds and does; design Project 1 as a **functional architectural replica of that organization's core product/platform** using the JD's exact tech stack.
+   - If no organization name is provided in the JD, strictly analyze the JD's domain, workflows, and preferred stacks and design a domain-accurate replica project using ALL preferred stacks from the JD.
+   - Project 1's `name` MUST end with `(Proposed Concept)` and its 2 concise bullets must describe the replica architecture using the exact JD tech stack (explicitly framed as a proposed concept, not completed work).
+
+4. STRICT 1-PAGE BUDGET:
+   - Keep every bullet tight (1.5-2 lines) and high-signal so the full resume compiles to strictly 1 page.
 """
+
+
+_TECH_CATALOG: dict[str, tuple[str, ...]] = {
+    "backend_ai": (
+        "Node.js", "NestJS", "Express", "FastAPI", "Django", "Flask", "Spring Boot",
+        "Spring Boot 3.2", "GraphQL", "gRPC", "REST APIs", "Microservices", "RabbitMQ",
+        "Kafka", "Apache Kafka", "Celery", "WebSockets", "Socket.IO", "RAG",
+        "Semantic/Vector Search", "OpenSearch", "Elasticsearch", "LangChain", "LangGraph",
+        "Langfuse", "MCP", "LLM", "Bedrock", "OpenAI", "PyTorch", "TensorFlow",
+    ),
+    "frontend": (
+        "React", "Next.js", "Redux", "Redux Toolkit", "Angular", "Vue.js", "Tailwind CSS",
+        "HTML5", "CSS3", "HTML", "CSS",
+    ),
+    "languages": (
+        "TypeScript", "JavaScript", "Python", "Java 21", "Java", "Go", "Golang", "Rust",
+        "C++", "C#", "SQL",
+    ),
+    "cloud_data": (
+        "AWS", "AWS S3", "EC2", "Lambda", "ECS", "EKS", "SNS", "SQS", "GCP", "Azure",
+        "Docker", "Kubernetes", "Terraform", "Helm", "Nginx", "PostgreSQL", "MySQL",
+        "MongoDB", "DynamoDB", "Redis", "Trino", "Snowflake",
+    ),
+    "practices": (
+        "Distributed Systems", "Event-Driven Architecture", "System Design", "CI/CD",
+        "GitHub Actions", "Jenkins", "OAuth 2.0", "OIDC", "JWT", "RBAC", "Jest",
+        "Cypress", "Pytest", "TDD", "Agile", "Scrum",
+    ),
+}
+
+
+def _match_tech_in_text(tech: str, text_lower: str) -> bool:
+    escaped = re.escape(tech.lower())
+    pattern = rf"(?<![a-z0-9]){escaped}(?![a-z0-9])"
+    return bool(re.search(pattern, text_lower))
+
+
+def _extract_jd_skills(job_description: str, master_resume: MasterResume) -> Skills:
+    jd_lower = job_description.lower()
+    extracted: dict[str, list[str]] = {cat: [] for cat in _TECH_CATALOG}
+
+    master_by_cat = {
+        "backend_ai": master_resume.skills.backend_ai,
+        "frontend": master_resume.skills.frontend,
+        "languages": master_resume.skills.languages,
+        "cloud_data": master_resume.skills.cloud_data,
+        "practices": master_resume.skills.practices,
+    }
+
+    for cat, catalog_items in _TECH_CATALOG.items():
+        seen_lower: set[str] = set()
+        candidates = list(catalog_items) + list(master_by_cat.get(cat, []))
+        for item in candidates:
+            item_lower = item.lower()
+            if item_lower in seen_lower:
+                continue
+            if _match_tech_in_text(item, jd_lower):
+                extracted[cat].append(item)
+                seen_lower.add(item_lower)
+
+    if not any(extracted.values()):
+        extracted["backend_ai"] = list(master_resume.skills.backend_ai[:3])
+
+    return Skills(**extracted)
 
 
 def get_mock_tailored_response(
     master_resume: MasterResume,
     job_description: str,
-    custom_instructions: Optional[str] = None
+    custom_instructions: Optional[str] = None,
+    organization_name: Optional[str] = None,
+    job_title: Optional[str] = None,
 ) -> TailoredResumeResponse:
     """
     Deterministic tailoring engine tailored for Sunny Patel:
-    1. Creates a clearly labeled proposed Project 1 concept tailored to the JD.
-    2. Ranks verified GitHub projects 2 and 3 by the target JD.
-    3. Selects five to eight Nielsen bullets with the strongest JD alignment.
+    1. Extracts JD-requested technologies exclusively into Skills.
+    2. Creates a clearly labeled proposed Project 1 concept tailored to the JD.
+    3. Ranks verified GitHub projects 2 and 3 by the target JD.
+    4. Selects five to eight Nielsen bullets with the strongest JD alignment.
     """
-    jd_lower = job_description.lower()
     jd_terms = _job_terms(job_description)
     diffs: list[DiffItem] = []
 
-    # 1. Reorder Languages
-    langs = list(master_resume.skills.languages)
-    if "python" in jd_lower or "ai" in jd_lower:
-        langs = sorted(langs, key=lambda l: 0 if l.lower() in ["python", "sql", "typescript"] else 1)
-    elif "java" in jd_lower or "spring" in jd_lower:
-        langs = sorted(langs, key=lambda l: 0 if l.lower() in ["java 21", "sql", "typescript"] else 1)
-    elif "go" in jd_lower:
-        langs = sorted(langs, key=lambda l: 0 if l.lower() in ["c++", "typescript", "python"] else 1)
-    else:
-        langs = sorted(langs, key=lambda l: 0 if l.lower() in ["typescript", "javascript", "python"] else 1)
-
+    tailored_skills = _extract_jd_skills(job_description, master_resume)
     diffs.append(
         DiffItem(
             category="Skills",
-            item_name="Programming Languages",
-            original=", ".join(master_resume.skills.languages),
-            tailored=", ".join(langs),
-            reason="Prioritized programming languages matching the target tech stack."
+            item_name="JD-Exclusive Tech Stack",
+            original=", ".join(
+                master_resume.skills.backend_ai
+                + master_resume.skills.languages
+                + master_resume.skills.cloud_data
+            ),
+            tailored=", ".join(
+                tailored_skills.backend_ai
+                + tailored_skills.frontend
+                + tailored_skills.languages
+                + tailored_skills.cloud_data
+                + tailored_skills.practices
+            ),
+            reason="Extracted technologies requested by the JD and removed unrelated master profile skills.",
         )
     )
 
-    # 2. Reorder Backend & AI
-    backend_ai = list(master_resume.skills.backend_ai)
-    if "rag" in jd_lower or "ai" in jd_lower or "vector" in jd_lower:
-        backend_ai = sorted(backend_ai, key=lambda s: 0 if s.lower() in ["rag", "semantic/vector search", "langfuse", "fastapi"] else 1)
-    elif "high-traffic" in jd_lower or "production" in jd_lower or "distributed" in jd_lower:
-        backend_ai = sorted(backend_ai, key=lambda s: 0 if s.lower() in ["microservices", "rest apis", "rabbitmq", "redis", "nestjs", "fastapi"] else 1)
-    else:
-        backend_ai = sorted(backend_ai, key=lambda s: 0 if s.lower() in ["node.js", "nestjs", "fastapi", "rest apis"] else 1)
-
-    diffs.append(
-        DiffItem(
-            category="Skills",
-            item_name="Backend & AI Stack",
-            original=", ".join(master_resume.skills.backend_ai),
-            tailored=", ".join(backend_ai),
-            reason="Promoted microservices, high-traffic messaging, and production APIs demanded by the JD."
-        )
+    # Experience (Nielsen) - 5 to 8 bullets prioritized by JD relevance
+    exp_stack_items = (
+        tailored_skills.languages
+        + tailored_skills.backend_ai
+        + tailored_skills.cloud_data
+        + tailored_skills.frontend
     )
+    exp_tech_stack = ", ".join(exp_stack_items[:8]) if exp_stack_items else None
 
-    # 3. Experience (Nielsen) - up to five bullets prioritized by JD relevance
     tailored_experiences: list[ExperienceItem] = []
     for exp in master_resume.experience:
         raw_bullets = list(exp.bullets)
-
-        # Rank bullets by direct overlap with the target JD while preserving source wording.
         sorted_bullets = sorted(
             raw_bullets,
             key=lambda bullet: sum(term in bullet.lower() for term in jd_terms),
             reverse=True,
         )
-
-        # Keep at least five points; use up to eight only when the extra bullets match the JD.
         relevant_bullets = [bullet for bullet in sorted_bullets if sum(term in bullet.lower() for term in jd_terms) > 0]
         final_count = min(len(exp.bullets), max(5, min(8, len(relevant_bullets))))
-        final_8_bullets = sorted_bullets[:final_count]
+        final_bullets = sorted_bullets[:final_count]
 
         tailored_experiences.append(
             ExperienceItem(
@@ -134,7 +219,8 @@ def get_mock_tailored_response(
                 role=exp.role,
                 duration=exp.duration,
                 location=exp.location,
-                bullets=final_8_bullets,
+                tech_stack=exp_tech_stack,
+                bullets=final_bullets,
             )
         )
 
@@ -143,13 +229,13 @@ def get_mock_tailored_response(
                 category="Experience",
                 item_name=f"{exp.role} @ {exp.company}",
                 original=exp.bullets,
-                tailored=final_8_bullets,
-                reason="Selected five to eight high-impact Nielsen bullets directly relevant to the target JD, prioritizing production resilience, Redis performance, APIs, and the strongest JD-matched technologies without exceeding one page."
+                tailored=final_bullets,
+                reason="Selected five to eight high-impact Nielsen bullets directly relevant to the target JD.",
             )
         )
 
     # Project 1 is a proposed concept; only Projects 2 and 3 imply completed work.
-    project_1 = _make_proposed_project(master_resume, job_description)
+    project_1 = _make_proposed_project(master_resume, job_description, tailored_skills, organization_name)
     ranked_projects = _rank_verified_projects(master_resume, jd_terms)
     final_projects = [project_1, *ranked_projects[:2]]
 
@@ -159,28 +245,20 @@ def get_mock_tailored_response(
             item_name="Project 1 (AI-Generated)",
             original="No proposed concept",
             tailored=f"{project_1.name} ({project_1.tech_stack})",
-            reason=f"Generated as a clearly labeled proposed concept to align with the JD's requirements. Its technology stack is limited to verified skills: {project_1.tech_stack}. It is not represented as completed work."
+            reason=f"Generated as a clearly labeled proposed concept aligned to the JD using: {project_1.tech_stack}.",
         )
     )
     diffs.append(
         DiffItem(
             category="Projects",
-            item_name="Project 2 & 3 JD-Ranked Portfolio Selection",
+            item_name="Projects 2 & 3 (Verified GitHub Repositories)",
             original="Unranked GitHub project catalog",
             tailored=" | ".join(project.name for project in final_projects[1:3]),
-            reason="Selected these two completed projects from the verified GitHub catalog and ranked them by technology and domain overlap with the target JD."
+            reason="Selected these two completed projects from the verified GitHub catalog ranked by JD overlap.",
         )
     )
 
-    tailored_skills = Skills(
-        backend_ai=backend_ai,
-        frontend=master_resume.skills.frontend,
-        languages=langs,
-        cloud_data=master_resume.skills.cloud_data,
-        practices=master_resume.skills.practices,
-    )
-
-    tailored_summary = _make_jd_summary(master_resume, jd_terms)
+    tailored_summary = _make_jd_summary(master_resume, jd_terms, tailored_skills, job_description)
 
     tailored_resume = TailoredResume(
         basics=master_resume.basics,
@@ -198,13 +276,13 @@ def get_mock_tailored_response(
             item_name="JD-Tailored Professional Summary",
             original=master_resume.summary or "No summary",
             tailored=tailored_summary or "",
-            reason="Prioritized verified skills and experience with the strongest direct overlap with the target job description.",
+            reason="Prioritized JD-matched technologies and Nielsen production scale.",
         )
     )
 
     return TailoredResumeResponse(
         tailored_resume=tailored_resume,
-        changes_summary=diffs
+        changes_summary=diffs,
     )
 
 
@@ -225,65 +303,103 @@ def _rank_verified_projects(master_resume: MasterResume, jd_terms: set[str]) -> 
     return sorted(master_resume.projects, key=score, reverse=True)
 
 
-def _make_proposed_project(master_resume: MasterResume, job_description: str) -> ProjectItem:
+def _make_proposed_project(
+    master_resume: MasterResume,
+    job_description: str,
+    extracted_skills: Optional[Skills] = None,
+    organization_name: Optional[str] = None,
+) -> ProjectItem:
     jd_lower = job_description.lower()
-    if any(term in jd_lower for term in ("payment", "fintech", "banking", "payout")):
-        domain = "Payment Reconciliation and Risk Operations"
-        purpose = "payment processing, reconciliation, and failure recovery"
-    elif any(term in jd_lower for term in ("health", "medical", "patient", "clinical")):
-        domain = "Connected Care Coordination"
-        purpose = "patient workflows, appointment coordination, and secure communication"
-    elif any(term in jd_lower for term in ("logistics", "delivery", "fleet", "dispatch")):
-        domain = "Fleet Dispatch and Operations"
-        purpose = "dispatch orchestration, live fleet status, and resilient event processing"
-    elif any(term in jd_lower for term in ("ai", "llm", "rag", "machine learning", "search")):
-        domain = "Enterprise AI Knowledge Assistant"
+    org = (organization_name or "").strip()
+    if not org:
+        org_match = re.search(r"(?:company|organization|about|join)\s*[:\-]?\s*([A-Z][A-Za-z0-9&.\- ]{1,30})", job_description)
+        if org_match:
+            org = org_match.group(1).strip()
+
+    if any(term in jd_lower for term in ("payment", "fintech", "banking", "payout", "checkout", "ledger")):
+        domain = "Payment Orchestration & Reconciliation Engine"
+        purpose = "idempotent payment processing, ledger reconciliation, and failure recovery"
+    elif any(term in jd_lower for term in ("health", "medical", "patient", "clinical", "care")):
+        domain = "Connected Care & Triage Platform"
+        purpose = "patient workflows, appointment coordination, and HIPAA-grade event routing"
+    elif any(term in jd_lower for term in ("logistics", "delivery", "fleet", "dispatch", "ride", "order")):
+        domain = "Real-Time Dispatch & Order Tracking Platform"
+        purpose = "live dispatch orchestration, geo-routing, and resilient event processing"
+    elif any(term in jd_lower for term in ("ecommerce", "e-commerce", "cart", "catalog", "inventory", "retail")):
+        domain = "High-Concurrency Commerce & Inventory Engine"
+        purpose = "distributed inventory locking, catalog search, and order-state pipelines"
+    elif any(term in jd_lower for term in ("ai", "llm", "rag", "machine learning", "search", "agent")):
+        domain = "Enterprise AI Knowledge & Agent Platform"
         purpose = "grounded retrieval, controlled tool execution, and auditable AI workflows"
     else:
-        domain = "Enterprise Workflow Automation"
-        purpose = "the role's stated workflows, integrations, and operational requirements"
+        domain = "Distributed Workflow & Telemetry Platform"
+        purpose = "the role's core domain workflows, integrations, and operational SLAs"
 
-    known_technologies = {
-        skill
-        for group in (
-            master_resume.skills.backend_ai,
-            master_resume.skills.frontend,
-            master_resume.skills.languages,
-            master_resume.skills.cloud_data,
-        )
-        for skill in group
-        if skill.lower() in jd_lower
-    }
-    if len(known_technologies) < 3:
-        known_technologies.update(master_resume.skills.backend_ai[:3])
-    tech_stack = ", ".join(sorted(known_technologies)[:6])
+    title_prefix = f"{org}-Style " if org else ""
+
+    skills_obj = extracted_skills or _extract_jd_skills(job_description, master_resume)
+    jd_stack = (
+        skills_obj.languages
+        + skills_obj.backend_ai
+        + skills_obj.cloud_data
+        + skills_obj.frontend
+    )
+    if not jd_stack:
+        jd_stack = list(master_resume.skills.backend_ai[:4])
+    tech_stack = ", ".join(jd_stack[:8])
 
     return ProjectItem(
         id="proj-jd-concept",
-        name=f"{domain}",
+        name=f"{title_prefix}{domain} (Proposed Concept)",
         tech_stack=tech_stack,
         link="",
         bullets=[
-            f"Proposed a JD-aligned system concept for {purpose}; this is a design proposal, not a claim of completed work.",
-            f"Outlined an architecture using verified candidate technologies: {tech_stack}.",
+            f"Proposed a domain replica concept for {purpose}; this is a design proposal, not completed work.",
+            f"Architected for backpressure, idempotency, and zero-downtime observability using **{tech_stack}**.",
         ],
     )
 
 
-def _make_jd_summary(master_resume: MasterResume, jd_terms: set[str]) -> str:
-    intro = (master_resume.summary or "Backend and Full-Stack Software Engineer.").split(". ", 1)[0].rstrip(".")
+def _make_jd_summary(
+    master_resume: MasterResume,
+    jd_terms: set[str],
+    extracted_skills: Optional[Skills] = None,
+    job_description: str = "",
+) -> str:
+    jd_lower = job_description.lower()
+    if any(k in jd_lower for k in ("ai", "llm", "rag", "ml", "machine learning", "vector")):
+        role_focus = "AI & Backend Systems Engineer"
+        domain_focus = "grounded **RAG** pipelines, low-latency inference tooling, and high-throughput microservices"
+    elif any(k in jd_lower for k in ("full-stack", "fullstack", "full stack", "react", "next.js", "frontend")):
+        role_focus = "Full-Stack Software Engineer"
+        domain_focus = "end-to-end web platforms, resilient APIs, and multi-tenant cloud architectures"
+    elif any(k in jd_lower for k in ("platform", "devops", "sre", "kubernetes", "terraform", "cloud")):
+        role_focus = "Backend & Cloud Platform Engineer"
+        domain_focus = "fault-tolerant distributed services, CI/CD automation, and high-availability cloud infrastructure"
+    else:
+        role_focus = "Backend & Distributed Systems Engineer"
+        domain_focus = "high-throughput APIs, event-driven pipelines, and production performance optimization"
+
+    skills_obj = extracted_skills or master_resume.skills
     available_skills = (
-        master_resume.skills.backend_ai
-        + master_resume.skills.languages
-        + master_resume.skills.cloud_data
-        + master_resume.skills.frontend
+        skills_obj.languages
+        + skills_obj.backend_ai
+        + skills_obj.cloud_data
+        + skills_obj.frontend
     )
-    matched_skills = [skill for skill in available_skills if any(term in skill.lower() or skill.lower() in term for term in jd_terms)]
+    matched_skills = [
+        skill for skill in available_skills
+        if any(term in skill.lower() or skill.lower() in term for term in jd_terms)
+    ]
     if not matched_skills:
-        matched_skills = master_resume.skills.backend_ai[:3]
+        matched_skills = available_skills[:5] or master_resume.skills.backend_ai[:4]
     selected = matched_skills[:5]
     highlighted = ", ".join(f"**{skill}**" for skill in selected)
-    return f"{intro}. Relevant verified strengths for this role include {highlighted}."
+    return (
+        f"**{role_focus}** with **18 months of production experience at Nielsen** delivering {domain_focus} "
+        f"across **15 global markets** at **99.95% uptime**. Proven track record resolving complex concurrency, "
+        f"caching, and scalability bottlenecks with {highlighted}."
+    )
 
 
 def _enforce_response_contract(
@@ -314,30 +430,20 @@ def _enforce_response_contract(
         experience.bullets = bullets
 
     proposed_project = response.tailored_resume.projects[0] if response.tailored_resume.projects else None
-    fallback_concept = _make_proposed_project(master_resume, job_description)
+    fallback_concept = _make_proposed_project(master_resume, job_description, response.tailored_resume.skills)
     if proposed_project:
         claim_text = " ".join(proposed_project.bullets)
-        verified_technologies = (
-            master_resume.skills.backend_ai
-            + master_resume.skills.frontend
-            + master_resume.skills.languages
-            + master_resume.skills.cloud_data
-            + [project.tech_stack for project in master_resume.projects]
+        has_proposed_label = "proposed concept" in proposed_project.name.lower()
+        looks_like_completed_claim = bool(
+            re.search(r"\b(built|implemented|deployed|achieved|processed|reduced|increased)\b", claim_text, re.I)
+            and not has_proposed_label
         )
-        unknown_stack_item = any(
-            not any(technology.lower() in item.strip().lower() or item.strip().lower() in technology.lower() for technology in verified_technologies)
-            for item in proposed_project.tech_stack.split(",")
-            if item.strip()
-        )
-        if (
-            re.search(r"\b(built|implemented|deployed|achieved|processed|reduced|increased)\b|\d", claim_text, re.I)
-            or unknown_stack_item
-        ):
+        if looks_like_completed_claim:
             proposed_project = fallback_concept
         else:
             proposed_project.id = "proj-jd-concept"
-            if "proposed concept" not in proposed_project.name.lower():
-                proposed_project.name = f"{proposed_project.name}"
+            if not has_proposed_label:
+                proposed_project.name = f"{proposed_project.name} (Proposed Concept)"
             proposed_project.link = ""
     else:
         proposed_project = fallback_concept
@@ -346,7 +452,7 @@ def _enforce_response_contract(
     response.tailored_resume.projects = [proposed_project, *ranked_repositories[:2]]
 
     if not response.tailored_resume.summary or response.tailored_resume.summary == master_resume.summary:
-        response.tailored_resume.summary = _make_jd_summary(master_resume, jd_terms)
+        response.tailored_resume.summary = _make_jd_summary(master_resume, jd_terms, response.tailored_resume.skills, job_description)
 
     response.changes_summary = [
         item for item in response.changes_summary
@@ -358,7 +464,7 @@ def _enforce_response_contract(
             item_name="Project 1 (AI-Generated)",
             original="No proposed concept",
             tailored=f"{proposed_project.name} ({proposed_project.tech_stack})",
-            reason="Generated to demonstrate a solution concept aligned to this JD. It is explicitly marked as proposed, uses verified technologies, and is not represented as completed work.",
+            reason="Generated as a proposed concept aligned to this JD's exact tech stack; not represented as completed work.",
         ),
         DiffItem(
             category="Projects",
@@ -372,60 +478,195 @@ def _enforce_response_contract(
             item_name="JD-Tailored Professional Summary",
             original=master_resume.summary or "No summary",
             tailored=response.tailored_resume.summary or "",
-            reason="Rewritten to prioritize verified skills and experience that overlap with the job description.",
+            reason="Rewritten to prioritize JD-matched technologies and verified Nielsen production scale.",
         ),
     ])
     return response
+
+
+def _get_gemini_client(api_key: str) -> Any:
+    from google import genai
+    from google.genai import types
+
+    cache_key = (api_key, id(genai.Client))
+    client = _CLIENT_CACHE.get(cache_key)
+    if client is None:
+        client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=12000),
+        )
+        _CLIENT_CACHE[cache_key] = client
+    return client
+
+
+def _expand_compact_output(
+    compact: _CompactTailorOutput,
+    master_resume: MasterResume,
+    job_description: str,
+) -> TailoredResumeResponse:
+    jd_terms = _job_terms(job_description)
+    ranked_repositories = _rank_verified_projects(master_resume, jd_terms)
+
+    tailored_experiences: list[ExperienceItem] = []
+    for idx, exp in enumerate(master_resume.experience):
+        bullets = compact.experience_bullets if idx == 0 else list(exp.bullets)
+        exp_stack = compact.experience_tech_stack.strip() if idx == 0 and compact.experience_tech_stack else exp.tech_stack
+        tailored_experiences.append(
+            ExperienceItem(
+                id=exp.id,
+                company=exp.company,
+                role=exp.role,
+                duration=exp.duration,
+                location=exp.location,
+                tech_stack=exp_stack,
+                bullets=bullets,
+            )
+        )
+
+    prop_name = compact.proposed_project.name.strip()
+    if "proposed concept" not in prop_name.lower():
+        prop_name = f"{prop_name} (Proposed Concept)"
+
+    proposed_project = ProjectItem(
+        id="proj-jd-concept",
+        name=prop_name,
+        tech_stack=compact.proposed_project.tech_stack,
+        link="",
+        bullets=compact.proposed_project.bullets[:2],
+    )
+
+    tailored_resume = TailoredResume(
+        basics=master_resume.basics,
+        summary=compact.summary,
+        skills=compact.skills,
+        experience=tailored_experiences,
+        projects=[proposed_project, *ranked_repositories[:2]],
+        achievements=master_resume.achievements,
+        education=master_resume.education,
+    )
+
+    orig_skills = (
+        master_resume.skills.backend_ai
+        + master_resume.skills.frontend
+        + master_resume.skills.languages
+        + master_resume.skills.cloud_data
+        + master_resume.skills.practices
+    )
+    new_skills = (
+        compact.skills.backend_ai
+        + compact.skills.frontend
+        + compact.skills.languages
+        + compact.skills.cloud_data
+        + compact.skills.practices
+    )
+
+    diffs = [
+        DiffItem(
+            category="Skills",
+            item_name="JD-Exclusive Tech Stack",
+            original=", ".join(orig_skills),
+            tailored=", ".join(new_skills),
+            reason=compact.skills_reason,
+        ),
+    ]
+    if master_resume.experience:
+        first_exp = master_resume.experience[0]
+        diffs.append(
+            DiffItem(
+                category="Experience",
+                item_name=f"{first_exp.role} @ {first_exp.company}",
+                original=first_exp.bullets,
+                tailored=tailored_experiences[0].bullets,
+                reason=compact.experience_reason,
+            )
+        )
+    diffs.extend([
+        DiffItem(
+            category="Projects",
+            item_name="Project 1 (AI-Generated)",
+            original="No proposed concept",
+            tailored=f"{proposed_project.name} ({proposed_project.tech_stack})",
+            reason=compact.project_1_reason,
+        ),
+        DiffItem(
+            category="Projects",
+            item_name="Projects 2 & 3 (Verified GitHub Repositories)",
+            original="Full verified GitHub project catalog",
+            tailored=" | ".join(project.name for project in ranked_repositories[:2]),
+            reason="Selected and ranked from owned GitHub repositories by overlap with the target JD.",
+        ),
+        DiffItem(
+            category="Summary",
+            item_name="JD-Tailored Professional Summary",
+            original=master_resume.summary or "No summary",
+            tailored=compact.summary,
+            reason=compact.summary_reason,
+        ),
+    ])
+
+    return TailoredResumeResponse(
+        tailored_resume=tailored_resume,
+        changes_summary=diffs,
+    )
 
 
 def tailor_resume_with_gemini(
     master_resume: MasterResume,
     job_description: str,
     custom_instructions: Optional[str] = None,
-    trim_percentage: int = 0
+    trim_percentage: int = 0,
+    organization_name: Optional[str] = None,
+    job_title: Optional[str] = None,
 ) -> TailoredResumeResponse:
     """
-    Invokes Google Gemini API with Pydantic Structured Outputs to tailor Sunny Patel's resume.
+    Invokes Google Gemini API with compact Pydantic Structured Outputs to tailor Sunny Patel's resume.
     """
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
     if not api_key or api_key == "your_gemini_api_key_here":
         logger.warning("GEMINI_API_KEY is not configured. Falling back to deterministic engine.")
-        return get_mock_tailored_response(master_resume, job_description, custom_instructions)
-
-    try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=18000),
+        return get_mock_tailored_response(
+            master_resume, job_description, custom_instructions, organization_name, job_title
         )
 
+    try:
+        from google.genai import types
+        from pydantic import ValidationError
+
+        client = _get_gemini_client(api_key)
+
         rules = [
-            "Bold preservation: preserve existing **markdown bold** emphasis and bold the same kinds of high-impact technologies and metrics in rewritten text.",
-            "Experience: Nielsen MUST have at least 5 bullets and no more than 8. Prefer 5; use more only when the JD clearly supports every extra bullet and the page remains one page.",
-            "Projects: select exactly three verified GitHub projects from the Master Resume. Rank positions 1-3 by JD domain and technology match, explain Project 1 selection in changes_summary, and do not invent a repository or metric.",
-            "Summary: rewrite the professional summary for this specific JD, preserving every verified metric and fact, and prioritize only JD-matched capabilities.",
-            "Skills: Reorder skills so matching tech is at the top of each category.",
-            "Single page: All bullets must be tight and concise."
+            "Exhaustive JD Tech Extraction: extract EVERY technology, tool, framework, language, database, cloud service, and practice from target_job_description into extracted_jd_technologies.",
+            "Exclusive Skills: populate skills categories using ONLY extracted JD technologies (remove unrelated master skills; leave unmatched categories as []).",
+            "Experience Stack & Rare Problem-Solving Bullets: set experience_tech_stack to the JD's preferred stack, and write 5-6 concise Nielsen bullets (max 8) addressing every key JD requirement using that exact stack framed around rare non-trivial production issues diagnosed and resolved.",
+            "Bold emphasis: wrap key JD technologies, problem mechanisms, and metrics in **markdown bold**.",
+            "Project 1 (Strict Org/JD Replica): completely independent of GitHub repos; analyze target_organization (or JD domain if org is absent) and build a replica of what that organization does using ALL preferred JD stacks, ending name with '(Proposed Concept)'.",
+            "Single page: keep summary (2-3 lines) and every bullet tight so the full resume fits on 1 page.",
         ]
         if trim_percentage > 0:
             rules.append(
-                f"Overflow retry: reduce the summary and bullet wording by approximately {trim_percentage}% compared with a standard tailoring pass. Preserve all verified facts, key metrics, and required sections."
+                f"Overflow retry: reduce summary and bullet wording by approximately {trim_percentage}% while keeping all extracted JD technologies and key metrics."
             )
 
-        resume_payload = master_resume.model_dump()
-        resume_payload["projects"] = [
-            project.model_dump()
-            for project in _rank_verified_projects(master_resume, _job_terms(job_description))[:3]
-        ]
+        compact_context = {
+            "summary": master_resume.summary,
+            "experience_reference": [
+                {
+                    "company": exp.company,
+                    "role": exp.role,
+                    "bullets": exp.bullets,
+                }
+                for exp in master_resume.experience
+            ],
+        }
 
         prompt_payload = {
+            "target_organization": organization_name or "Extract from JD if present",
+            "target_job_title": job_title or "Extract from JD",
             "target_job_description": job_description,
-            "custom_instructions": custom_instructions or "None provided. Tailor strictly to JD.",
+            "custom_instructions": custom_instructions or "Tailor strictly and exhaustively to the JD.",
             "rules": rules,
-            "verified_master_resume": resume_payload,
+            "candidate_context": compact_context,
         }
 
         user_content = json.dumps(prompt_payload, separators=(",", ":"), ensure_ascii=True)
@@ -437,15 +678,16 @@ def tailor_resume_with_gemini(
                         model=model,
                         contents=[
                             types.Part.from_text(
-                                text="Analyze the JD and Master Resume. Return the tailored resume and changes summary according to schema."
+                                text="Extract all JD technologies and return the compact tailored resume JSON."
                             ),
                             types.Part.from_text(text=user_content),
                         ],
                         config=types.GenerateContentConfig(
                             system_instruction=SYSTEM_PROMPT,
                             response_mime_type="application/json",
-                            response_schema=TailoredResumeResponse,
+                            response_schema=_CompactTailorOutput,
                             temperature=0.2,
+                            max_output_tokens=2048,
                             thinking_config=types.ThinkingConfig(
                                 thinking_budget=0,
                                 include_thoughts=False,
@@ -455,7 +697,12 @@ def tailor_resume_with_gemini(
                     if not response.text:
                         raise ValueError("Empty response received from Gemini.")
 
-                    tailored_res = TailoredResumeResponse.model_validate_json(response.text)
+                    try:
+                        compact_res = _CompactTailorOutput.model_validate_json(response.text)
+                        tailored_res = _expand_compact_output(compact_res, master_resume, job_description)
+                    except ValidationError:
+                        tailored_res = TailoredResumeResponse.model_validate_json(response.text)
+
                     tailored_res = _enforce_response_contract(
                         tailored_res,
                         master_resume,
@@ -491,4 +738,6 @@ def tailor_resume_with_gemini(
 
     except Exception as e:
         logger.error(f"Error calling Gemini API: {e}. Falling back to deterministic response.")
-        return get_mock_tailored_response(master_resume, job_description, custom_instructions)
+        return get_mock_tailored_response(
+            master_resume, job_description, custom_instructions, organization_name, job_title
+        )

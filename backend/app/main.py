@@ -209,6 +209,8 @@ def tailor_resume_endpoint(request: TailorRequest):
         job_description=job_description,
         custom_instructions=request.custom_instructions,
         trim_percentage=0,
+        organization_name=organization_name,
+        job_title=job_title,
     )
 
     # 3. Render LaTeX
@@ -228,13 +230,24 @@ def tailor_resume_endpoint(request: TailorRequest):
     page_count = verify_page_count(pdf_bytes)
     logger.info(f"Initial compiled PDF has {page_count} page(s).")
 
+    if page_count > 1 and any(len(exp.bullets) > 5 for exp in tailored_result.tailored_resume.experience):
+        logger.warning("PDF exceeds 1 page; trimming experience bullets to 5 before retrying LLM...")
+        for exp in tailored_result.tailored_resume.experience:
+            exp.bullets = exp.bullets[:5]
+        rendered_tex = render_latex(tailored_result.tailored_resume)
+        pdf_bytes = compile_latex_to_pdf(rendered_tex, tailored_resume=tailored_result.tailored_resume)
+        page_count = verify_page_count(pdf_bytes)
+        logger.info(f"Trimmed-bullets PDF page count: {page_count}")
+
     if page_count > 1:
-        logger.warning("PDF exceeds 1 page! Triggering 15% verbosity trimming retry pass...")
+        logger.warning("PDF still exceeds 1 page! Triggering 15% verbosity trimming retry pass...")
         tailored_result = tailor_resume_with_gemini(
             master_resume=master,
             job_description=job_description,
             custom_instructions=request.custom_instructions,
             trim_percentage=15,
+            organization_name=organization_name,
+            job_title=job_title,
         )
         rendered_tex = render_latex(tailored_result.tailored_resume)
         pdf_bytes = compile_latex_to_pdf(rendered_tex, tailored_resume=tailored_result.tailored_resume)

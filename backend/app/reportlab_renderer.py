@@ -169,13 +169,20 @@ def generate_reportlab_pdf(tailored_resume: TailoredResume) -> bytes:
     # 3. Technical Skills
     add_section("TECHNICAL SKILLS")
     sk = tailored_resume.skills
-    skill_rows = [
-        [Paragraph("<b>Backend &amp; AI:</b>", body_style), Paragraph(clean_latex_markup_for_reportlab(", ".join(sk.backend_ai)), body_style)],
-        [Paragraph("<b>Frontend:</b>", body_style), Paragraph(clean_latex_markup_for_reportlab(", ".join(sk.frontend)), body_style)],
-        [Paragraph("<b>Languages:</b>", body_style), Paragraph(clean_latex_markup_for_reportlab(", ".join(sk.languages)), body_style)],
-        [Paragraph("<b>Cloud &amp; Data:</b>", body_style), Paragraph(clean_latex_markup_for_reportlab(", ".join(sk.cloud_data)), body_style)],
-        [Paragraph("<b>Practices:</b>", body_style), Paragraph(clean_latex_markup_for_reportlab(", ".join(sk.practices)), body_style)],
+    skill_categories = [
+        ("Backend &amp; AI:", sk.backend_ai),
+        ("Frontend:", sk.frontend),
+        ("Languages:", sk.languages),
+        ("Cloud &amp; Data:", sk.cloud_data),
+        ("Practices:", sk.practices),
     ]
+    skill_rows = [
+        [Paragraph(f"<b>{label}</b>", body_style), Paragraph(clean_latex_markup_for_reportlab(", ".join(items)), body_style)]
+        for label, items in skill_categories
+        if items
+    ]
+    if not skill_rows:
+        skill_rows = [[Paragraph("<b>Core Stack:</b>", body_style), Paragraph("", body_style)]]
     st = Table(skill_rows, colWidths=[75.6, 475.92])
     st.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -205,6 +212,9 @@ def generate_reportlab_pdf(tailored_resume: TailoredResume) -> bytes:
             ("RIGHTPADDING", (0, 0), (-1, -1), 0),
         ]))
         story.append(et)
+        if exp.tech_stack:
+            story.append(Spacer(1, 0.5))
+            story.append(Paragraph(f'<b><font color="#374151">{clean_latex_markup_for_reportlab(exp.tech_stack)}</font></b>', ParagraphStyle("ExpStack", parent=body_style, fontSize=8.3, leading=9.5)))
         story.append(Spacer(1, 1))
 
         # Enforce a concise five-bullet maximum

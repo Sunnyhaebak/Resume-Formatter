@@ -57,6 +57,10 @@ class ExperienceItem(BaseModel):
     role: str = Field(description="Candidate's job title")
     duration: str = Field(description="Start and end dates")
     location: str = Field(description="Job location")
+    tech_stack: Optional[str] = Field(
+        default=None,
+        description="Comma-separated JD-aligned tech stack applied in this role"
+    )
     bullets: List[str] = Field(
         description="Reframed, truthful bullet points emphasizing JD concepts with metrics. Keep concise to fit 1 page."
     )
