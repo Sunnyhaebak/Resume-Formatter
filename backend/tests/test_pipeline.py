@@ -358,8 +358,9 @@ def test_gemini_compact_schema_expands_and_reuses_client(monkeypatch):
             "name": "Event-Driven Telemetry Gateway (Proposed Concept)",
             "tech_stack": "Go, Kafka, Kubernetes, PostgreSQL",
             "bullets": [
-                "Proposed a **Go** and **Kafka** ingestion gateway with backpressure controls and idempotent **PostgreSQL** sinks.",
-                "Designed **Kubernetes** HPA scaling policies to prevent consumer lag during burst traffic.",
+                "Architected a high-throughput telemetry ingestion platform routing multi-tenant event streams with idempotent sinks.",
+                "Resolved consumer-group rebalance storms and backpressure lag spikes via bounded worker pools and partition pinning.",
+                "Eliminated PostgreSQL connection-pool exhaustion during burst traffic using prepared-statement pooling and circuit breakers.",
             ],
         },
         "skills_reason": "Extracted only Go, Kafka, Kubernetes, PostgreSQL, and CI/CD from the JD.",
@@ -392,6 +393,7 @@ def test_gemini_compact_schema_expands_and_reuses_client(monkeypatch):
     assert res1.tailored_resume.experience[0].tech_stack == "Go, Kafka, Kubernetes, PostgreSQL, CI/CD"
     assert len(res1.tailored_resume.experience[0].bullets) == 5
     assert res1.tailored_resume.projects[0].name.endswith("(Proposed Concept)")
+    assert len(res1.tailored_resume.projects[0].bullets) == 3
     assert len(res1.tailored_resume.projects) == 3
     assert res2.tailored_resume.skills.backend_ai == ["Kafka"]
 

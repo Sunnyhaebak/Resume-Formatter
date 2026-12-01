@@ -32,7 +32,7 @@ _CLIENT_CACHE: dict[tuple[str, int], Any] = {}
 class _CompactProposedProject(BaseModel):
     name: str = Field(description="Replica project title matching the target organization's core product or JD domain, ending with '(Proposed Concept)'")
     tech_stack: str = Field(description="Comma-separated JD-preferred technologies used in this replica project")
-    bullets: list[str] = Field(description="Exactly 2 concise architectural bullets solving core domain problems with the JD stack")
+    bullets: list[str] = Field(description="Exactly 3 concise bullets: (1) what the platform builds/does, (2) a rare production/scaling problem faced and resolved, (3) a second non-trivial reliability/concurrency problem solved. Do NOT repeat the tech_stack list in bullets.")
 
 
 class _CompactTailorOutput(BaseModel):
@@ -82,7 +82,11 @@ CRITICAL RULES:
    - PROJECT 1 (`proposed_project`) MUST BE COMPLETELY INDEPENDENT of Sunny's GitHub repositories and past work — do NOT reuse or adapt any GitHub project.
    - Analyze `target_organization` (from the metadata or JD text) and understand what that organization builds and does; design Project 1 as a **functional architectural replica of that organization's core product/platform** using the JD's exact tech stack.
    - If no organization name is provided in the JD, strictly analyze the JD's domain, workflows, and preferred stacks and design a domain-accurate replica project using ALL preferred stacks from the JD.
-   - Project 1's `name` MUST end with `(Proposed Concept)` and its 2 concise bullets must describe the replica architecture using the exact JD tech stack (explicitly framed as a proposed concept, not completed work).
+   - Project 1's `name` MUST end with `(Proposed Concept)` and its `bullets` MUST contain **exactly 3 concise bullets**:
+     1) What the platform/replica builds and its core domain workflow.
+     2) A rare, non-trivial engineering problem faced in the platform and how it was resolved.
+     3) A second concrete scaling, concurrency, or reliability problem solved.
+   - CRITICAL: Do NOT repeat or list `tech_stack` inside Project 1's bullets (the stack is already shown in the project header).
 
 4. STRICT 1-PAGE BUDGET:
    - Keep every bullet tight (1.5-2 lines) and high-signal so the full resume compiles to strictly 1 page.
@@ -318,22 +322,46 @@ def _make_proposed_project(
 
     if any(term in jd_lower for term in ("payment", "fintech", "banking", "payout", "checkout", "ledger")):
         domain = "Payment Orchestration & Reconciliation Engine"
-        purpose = "idempotent payment processing, ledger reconciliation, and failure recovery"
+        bullets = [
+            "Designed a multi-stage **payment orchestration** and double-entry **ledger reconciliation** platform for high-volume merchant settlements.",
+            "Resolved **idempotency-key race conditions** during concurrent webhook retries by enforcing atomic state transitions and pessimistic row locking.",
+            "Eliminated **dead-letter queue poison-pill loops** under settlement spikes via exponential backoff, circuit breakers, and automated replay.",
+        ]
     elif any(term in jd_lower for term in ("health", "medical", "patient", "clinical", "care")):
         domain = "Connected Care & Triage Platform"
-        purpose = "patient workflows, appointment coordination, and HIPAA-grade event routing"
+        bullets = [
+            "Built a **patient triage** and **real-time care coordination** platform unifying appointment scheduling, clinical alerts, and secure messaging.",
+            "Fixed **stale-read race conditions** across concurrent clinician updates using optimistic concurrency control and versioned event streams.",
+            "Mitigated **PII leakage risks** in audit logs by introducing deterministic field-level redaction and tenant-isolated access guards.",
+        ]
     elif any(term in jd_lower for term in ("logistics", "delivery", "fleet", "dispatch", "ride", "order")):
         domain = "Real-Time Dispatch & Order Tracking Platform"
-        purpose = "live dispatch orchestration, geo-routing, and resilient event processing"
+        bullets = [
+            "Engineered a **real-time fleet dispatch** and **live order-tracking** platform coordinating driver allocation, ETA updates, and route state.",
+            "Resolved **geo-partition hot-spotting** and WebSocket fan-out lag during peak surges using consistent hashing and delta-compressed broadcasts.",
+            "Prevented **duplicate dispatch assignments** under network partitions by implementing distributed lease locks with fencing tokens.",
+        ]
     elif any(term in jd_lower for term in ("ecommerce", "e-commerce", "cart", "catalog", "inventory", "retail")):
         domain = "High-Concurrency Commerce & Inventory Engine"
-        purpose = "distributed inventory locking, catalog search, and order-state pipelines"
+        bullets = [
+            "Built a **high-concurrency storefront** and **distributed inventory reservation** platform supporting flash-sale checkout and catalog search.",
+            "Eliminated **overselling race conditions** during flash-sale spikes using atomic reservation leases and two-phase cart commit.",
+            "Resolved **cache-stampede tail-latency spikes** on hot SKU pages via request coalescing and staggered TTL jitter.",
+        ]
     elif any(term in jd_lower for term in ("ai", "llm", "rag", "machine learning", "search", "agent")):
         domain = "Enterprise AI Knowledge & Agent Platform"
-        purpose = "grounded retrieval, controlled tool execution, and auditable AI workflows"
+        bullets = [
+            "Architected a **multi-tenant AI knowledge and agent platform** supporting grounded **RAG** retrieval, tool execution, and auditable workflows.",
+            "Resolved **stale vector-index drift** and **p99 retrieval latency spikes** by introducing hybrid lexical-semantic reranking and incremental chunk invalidation.",
+            "Prevented **runaway agent tool-call loops** and token-budget overruns using deterministic step caps, schema validation, and circuit breakers.",
+        ]
     else:
         domain = "Distributed Workflow & Telemetry Platform"
-        purpose = "the role's core domain workflows, integrations, and operational SLAs"
+        bullets = [
+            "Architected a **multi-tenant workflow automation** and **operational telemetry** platform orchestrating asynchronous jobs and SLA monitoring.",
+            "Diagnosed and fixed **worker-pool connection exhaustion** under burst traffic using bounded queues, backpressure, and connection multiplexing.",
+            "Eliminated **intermittent pipeline race conditions** during zero-downtime rollouts via idempotent task checkpoints and graceful drain hooks.",
+        ]
 
     title_prefix = f"{org}-Style " if org else ""
 
@@ -353,10 +381,7 @@ def _make_proposed_project(
         name=f"{title_prefix}{domain} (Proposed Concept)",
         tech_stack=tech_stack,
         link="",
-        bullets=[
-            f"Proposed a domain replica concept for {purpose}; this is a design proposal, not completed work.",
-            f"Architected for backpressure, idempotency, and zero-downtime observability using **{tech_stack}**.",
-        ],
+        bullets=bullets,
     )
 
 
@@ -532,7 +557,7 @@ def _expand_compact_output(
         name=prop_name,
         tech_stack=compact.proposed_project.tech_stack,
         link="",
-        bullets=compact.proposed_project.bullets[:2],
+        bullets=compact.proposed_project.bullets[:3],
     )
 
     tailored_resume = TailoredResume(
@@ -640,7 +665,7 @@ def tailor_resume_with_gemini(
             "Exclusive Skills: populate skills categories using ONLY extracted JD technologies (remove unrelated master skills; leave unmatched categories as []).",
             "Experience Stack & Rare Problem-Solving Bullets: set experience_tech_stack to the JD's preferred stack, and write 5-6 concise Nielsen bullets (max 8) addressing every key JD requirement using that exact stack framed around rare non-trivial production issues diagnosed and resolved.",
             "Bold emphasis: wrap key JD technologies, problem mechanisms, and metrics in **markdown bold**.",
-            "Project 1 (Strict Org/JD Replica): completely independent of GitHub repos; analyze target_organization (or JD domain if org is absent) and build a replica of what that organization does using ALL preferred JD stacks, ending name with '(Proposed Concept)'.",
+            "Project 1 (Strict Org/JD Replica): completely independent of GitHub repos; analyze target_organization (or JD domain if org is absent) and build a replica of what that organization does using ALL preferred JD stacks, ending name with '(Proposed Concept)', with 3 concise bullets (what the platform builds + 2 rare engineering problems solved; do NOT repeat tech_stack in bullets).",
             "Single page: keep summary (2-3 lines) and every bullet tight so the full resume fits on 1 page.",
         ]
         if trim_percentage > 0:
