@@ -343,7 +343,6 @@ function ResumeTailorDashboard() {
               <div className="flex-1 flex flex-col">
                 <PdfPreview
                   pdfBase64={pdfBase64}
-                  pageCount={pageCount}
                   latexSource={latexSource}
                   tailoredData={tailoredData}
                   downloadFilename={downloadFilename}
@@ -386,7 +385,6 @@ function ResumeTailorDashboard() {
             <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 shadow-sm">
               <PdfPreview
                 pdfBase64={pdfBase64}
-                pageCount={pageCount}
                 latexSource={latexSource}
                 tailoredData={tailoredData}
                 downloadFilename={downloadFilename}

@@ -52,7 +52,7 @@ class _CompactTailorOutput(BaseModel):
         description="Concise comma-separated list (4-6 key JD technologies) applied in the Nielsen experience header."
     )
     experience_bullets: list[str] = Field(
-        description="5 to 6 (max 8) concise Nielsen bullets rewritten around JD requirements in rare production problem-solving style."
+        description="5 to 6 (max 8) concise Nielsen bullets grounded only in candidate_context facts. Do not invent incidents, tools used, or outcomes."
     )
     proposed_project: _CompactProposedProject
     skills_reason: str = Field(description="1-sentence rationale for JD tech extraction and skill filtering.")
@@ -71,11 +71,12 @@ CRITICAL RULES:
    - Case B — Brief JD (<5 technologies mentioned): NEVER leave `skills` sparse (e.g., 1 single row or 1-2 items). Put the JD's requested stacks FIRST, then supplement with a minimal, high-priority set of closely related ecosystem technologies from `master_skills_reference` (e.g., NestJS -> TypeScript, Node.js, PostgreSQL, Redis, Docker; CI/CD -> Docker, Kubernetes, AWS, GitHub Actions, FastAPI, Node.js, PostgreSQL) so the section looks cohesive and well-rounded.
    - Leave truly irrelevant categories empty `[]`.
 
-2. JD-DRIVEN ENGINEERING BULLETS & EXPERIENCE `Tech:` LINE:
+2. JD-DRIVEN, EVIDENCE-GROUNDED EXPERIENCE BULLETS & `Tech:` LINE:
    - ALWAYS populate `experience_tech_stack` with a concise, comma-separated list (4-7 primary JD-requested technologies) to render in the `Tech:` line directly under the Nielsen header.
    - Use Sunny's Nielsen production experience (15 global markets, 226.4M records, 12+ REST APIs, 10K+ daily jobs, 99.95% uptime, Redis 60% to 22% CPU, SDK v2 to v3, OpenSearch/RAG, MCP/Langfuse 33% token reduction) as the foundation and scale reference.
-   - Strictly write **5 to 8** concise, high-impact bullets (prefer 5-7, 1-2 lines each) covering EVERY key requirement in the JD—including CI/CD pipelines, cloud infrastructure patching/upgrades, disaster recovery/HA validation, automation workers/MCP/AI agents, 3rd-party API/OAuth connectivity, and architecture runbooks/SOPs/reporting when requested by the JD.
-   - CRITICAL: Ban generic duty statements ("Built CI/CD pipelines", "Developed REST APIs", "Implemented caching"). Frame each JD requirement around a rare, non-trivial production engineering problem diagnosed and resolved using that specific stack (e.g., intermittent CI/CD pipeline race conditions or zero-downtime Kubernetes/Helm rollbacks, AWS/SDK patching & DR failover validation, RabbitMQ/Redis queue failures, OAuth/OIDC token refresh issues, API retry/deduplication logic, Redis Cluster CROSSSLOT errors).
+   - Write **5 to 8** concise, high-impact bullets from the candidate's documented experience. Reorder and rephrase real work to foreground relevant JD requirements.
+   - You may add a JD technology to a bullet only when candidate_context supports both the technology and its use in that work. You may combine documented facts (for example, weekly release testing, Jest/Cypress, and CI/CD listed in the candidate's skills) but must not invent production incidents, diagnoses, tool usage, ownership, or outcomes.
+   - If the JD asks for a tool or scenario not supported by candidate_context, do not claim it was used or resolved in Nielsen experience. Keep verified skills in the skills section and use only supported transferable experience in bullets.
    - Wrap key JD technologies, problem mechanisms, and metrics in Markdown `**bold**` (do not bold entire sentences).
 
 3. EXECUTIVE JD-ALIGNED SUMMARY & STRICT ORG/JD REPLICA PROJECT 1:
@@ -318,6 +319,15 @@ def get_mock_tailored_response(
         relevant_bullets = [bullet for bullet in sorted_bullets if sum(term in bullet.lower() for term in jd_terms) > 0]
         final_count = min(len(exp.bullets), max(5, min(6, len(relevant_bullets))))
         final_bullets = sorted_bullets[:final_count]
+        supported_ci_cd = _supported_ci_cd_bullet(exp, master_resume, job_description)
+        if supported_ci_cd:
+            release_bullet, synthesized_bullet = supported_ci_cd
+            _include_supported_bullet(
+                final_bullets,
+                release_bullet,
+                synthesized_bullet,
+                max_bullets=min(8, len(exp.bullets)),
+            )
 
         tailored_experiences.append(
             ExperienceItem(
@@ -432,6 +442,80 @@ def _job_terms(job_description: str) -> set[str]:
         for term in re.findall(r"[A-Za-z][A-Za-z0-9+.#/-]{1,}", job_description)
         if term.lower() not in stop_words
     }
+
+
+def _supported_ci_cd_bullet(
+    experience: ExperienceItem,
+    master_resume: MasterResume,
+    job_description: str,
+) -> Optional[tuple[str, str]]:
+    if not re.search(r"\bci\s*/\s*cd\b|continuous integration|continuous delivery", job_description, re.I):
+        return None
+    if not any(re.search(r"\bci\s*/\s*cd\b", skill, re.I) for skill in master_resume.skills.practices):
+        return None
+
+    existing_ci_cd_bullet = next(
+        (
+            bullet for bullet in experience.bullets
+            if re.search(r"\bci\s*/\s*cd\b|continuous integration|continuous delivery", bullet, re.I)
+        ),
+        None,
+    )
+    if existing_ci_cd_bullet:
+        return existing_ci_cd_bullet, existing_ci_cd_bullet
+
+    release_testing_bullet = next(
+        (
+            bullet for bullet in experience.bullets
+            if all(term in bullet.lower() for term in ("jest", "cypress", "weekly releases"))
+        ),
+        None,
+    )
+    worker_bullet = next(
+        (
+            bullet for bullet in experience.bullets
+            if "fastapi" in bullet.lower() and "10k+" in bullet.lower() and "daily jobs" in bullet.lower()
+        ),
+        None,
+    )
+    if not release_testing_bullet or not worker_bullet:
+        return None
+
+    synthesized_bullet = (
+        "Applied **CI/CD** practices to weekly release testing by strengthening **Jest** and **Cypress** "
+        "coverage for asynchronous **FastAPI** workers processing **10K+ daily jobs**."
+    )
+    return release_testing_bullet, synthesized_bullet
+
+
+def _include_supported_bullet(
+    bullets: list[str],
+    source_bullet: str,
+    supported_bullet: str,
+    max_bullets: int,
+) -> None:
+    if supported_bullet in bullets:
+        return
+
+    ci_cd_positions = [
+        index for index, bullet in enumerate(bullets)
+        if re.search(r"\bci\s*/\s*cd\b|continuous integration|continuous delivery", bullet, re.I)
+    ]
+    if ci_cd_positions:
+        first_position = ci_cd_positions[0]
+        bullets[:] = [
+            bullet for bullet in bullets
+            if not re.search(r"\bci\s*/\s*cd\b|continuous integration|continuous delivery", bullet, re.I)
+        ]
+        bullets.insert(min(first_position, len(bullets)), supported_bullet)
+        return
+
+    if source_bullet in bullets:
+        bullets[bullets.index(source_bullet)] = supported_bullet
+    elif len(bullets) < max_bullets:
+        bullets.append(supported_bullet)
+    elif bullets:
+        bullets[-1] = supported_bullet
 
 
 def _rank_verified_projects(master_resume: MasterResume, jd_terms: set[str]) -> list[ProjectItem]:
@@ -629,6 +713,15 @@ def _enforce_response_contract(
                 break
             if source_bullet not in bullets:
                 bullets.append(source_bullet)
+        supported_ci_cd = _supported_ci_cd_bullet(source, master_resume, job_description)
+        if supported_ci_cd:
+            release_bullet, synthesized_bullet = supported_ci_cd
+            _include_supported_bullet(
+                bullets,
+                release_bullet,
+                synthesized_bullet,
+                max_bullets=maximum,
+            )
         experience.bullets = bullets
         experience.tech_stack = (experience.tech_stack or "").strip() or None
         if not experience.tech_stack:
@@ -847,7 +940,7 @@ def tailor_resume_with_gemini(
         rules = [
             "Exhaustive JD Tech Extraction: extract EVERY technology, tool, framework, language, database, cloud service, and practice from target_job_description into extracted_jd_technologies.",
             "Skills (JD + Related Master Stacks): populate skills categories with ALL extracted JD technologies PLUS closely related complementary stacks from master_skills_reference (e.g., Node.js -> NestJS, Redis, PostgreSQL; Python -> FastAPI, RabbitMQ, RAG, Semantic/Vector Search). Omit unrelated categories ([]).",
-            "Experience Stack & Rare Problem-Solving Bullets: set experience_tech_stack to 4-6 key JD technologies to show beside Nielsen, and write 5-6 concise bullets (max 8) addressing every key JD requirement using that exact stack framed around rare non-trivial production issues diagnosed and resolved.",
+            "Evidence-Grounded Experience: set experience_tech_stack to 4-6 relevant JD technologies, but include only technologies supported by candidate_context. Write 5-6 concise bullets (max 8) by reordering/rephrasing documented experience. Do not invent incidents, diagnoses, tool usage, ownership, or outcomes. Add JD terms only when the profile supports their use in that work; unsupported requirements must not be presented as Nielsen accomplishments.",
             "Bold emphasis: wrap key JD technologies, problem mechanisms, and metrics in **markdown bold**.",
             "Project 1 (Strict Org/JD Replica): completely independent of GitHub repos; analyze target_organization (or JD domain if org is absent) and build a replica of what that organization does using ALL preferred JD stacks. Do NOT append '(Proposed Concept)' to the name, and write 3 concise bullets (what the platform builds + 2 rare engineering problems solved; do NOT repeat tech_stack in bullets).",
             "Single page: keep summary (2-3 lines) and every bullet tight so the full resume fits on 1 page.",

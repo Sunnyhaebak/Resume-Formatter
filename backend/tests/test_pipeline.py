@@ -254,6 +254,29 @@ def test_master_resume_contains_verified_github_project_catalog():
     assert all(project.link.startswith("https://github.com/Sunnyhaebak/") for project in master.projects)
 
 
+def test_master_resume_saves_new_nielsen_platform_features_for_jd_tailoring():
+    master = load_default_master_resume()
+    experience_bullets = master.experience[0].bullets
+
+    for evidence in (
+        "22 tool definitions",
+        "sliding-window rate limiting",
+        "React 18/TypeScript micro-frontend modules",
+        "improving code coverage",
+        "automated **K8s** deployments",
+    ):
+        assert any(evidence in bullet for bullet in experience_bullets)
+
+    tailored = get_mock_tailored_response(
+        master,
+        "Platform Engineer: K8s deployment automation, CI/CD releases using KaaS, and production notifications.",
+    )
+    assert any(
+        "CI/CD" in bullet and "KaaS" in bullet
+        for bullet in tailored.tailored_resume.experience[0].bullets
+    )
+
+
 def test_mock_tailoring_ranks_spring_project_from_verified_catalog():
     master = load_default_master_resume()
 
@@ -413,6 +436,13 @@ def test_gemini_compact_schema_expands_and_reuses_client(monkeypatch):
     assert res1.tailored_resume.skills.languages == ["Go"]
     assert res1.tailored_resume.experience[0].tech_stack == "Go, Kafka, Kubernetes, PostgreSQL, CI/CD"
     assert len(res1.tailored_resume.experience[0].bullets) == 5
+    ci_cd_bullets = [
+        bullet for bullet in res1.tailored_resume.experience[0].bullets
+        if "CI/CD" in bullet
+    ]
+    assert len(ci_cd_bullets) == 1
+    assert "automated **K8s** deployments via **CI/CD** using KaaS" in ci_cd_bullets[0]
+    assert all("race condition" not in bullet.lower() for bullet in ci_cd_bullets)
     assert "(Proposed Concept)" not in res1.tailored_resume.projects[0].name
     assert len(res1.tailored_resume.projects[0].bullets) == 3
     assert len(res1.tailored_resume.projects) == 3
@@ -450,6 +480,8 @@ def test_cloud_automation_agent_jd_project_ranking_and_no_blank_skill_rows():
     assert "Peppermint Robotics Fleet Command Dashboard" not in repo_names
     assert 5 <= len(result.tailored_resume.experience[0].bullets) <= 8
     assert result.tailored_resume.experience[0].tech_stack
+    assert any("CI/CD" in bullet for bullet in result.tailored_resume.experience[0].bullets)
+    assert not any("patching" in bullet.lower() for bullet in result.tailored_resume.experience[0].bullets)
 
     # Verify blank/placeholder strings in frontend never render a blank row
     result.tailored_resume.skills.frontend = ["", "None"]

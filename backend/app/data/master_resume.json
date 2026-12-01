@@ -69,14 +69,14 @@
       "duration": "March 2025 -- August 2026",
       "location": "Hyderabad, India",
       "bullets": [
-        "Developed and maintained **12+ REST APIs** (of 27+) for a multi-tenant audience analytics platform serving **15 global markets**, supporting audience workflows, RBAC, localized dashboards, and SSE tracking.",
+        "Engineered features for a multi-tenant B2B SaaS audience platform serving **15 global markets**; built **12+ REST endpoints** supporting RBAC, localized dashboards, and SSE tracking.",
         "Migrated AWS S3 and SNS integrations from **SDK v2 to v3**; debugged large-file multipart upload failures by addressing SDK parameter requirements and UUID serialization/type-conversion issues.",
-        "Optimized high-frequency queries with **Redis caching**, reducing peak AWS CPU utilization from **60% to 22%**; resolved Redis Cluster CROSSSLOT errors by restructuring key patterns for cluster-compatible operations.",
+        "Implemented **Redis caching**, sliding-window rate limiting, and TTL eviction, reducing peak AWS CPU utilization from **60% to 22%**; resolved Redis Cluster CROSSSLOT errors by restructuring key patterns.",
         "Built semantic search and **RAG** for QBAB using **Amazon OpenSearch** and **Titan v2 embeddings**, enabling retrieval across **226.4 million** audience records; implemented index backup and restoration workflows.",
-        "Developed a self-service **React Admin Console** with backend APIs, enabling tenant leads to manage team access independently and eliminating manual Jira access requests.",
-        "Co-engineered an **MCP server** with **10+ Zod-validated tools** over HTTP streaming; integrated **Langfuse** for tracing, latency, and token-cost monitoring, reducing LLM token consumption by approximately **33%**.",
-        "Built asynchronous **FastAPI** workers processing **10K+ daily jobs** through RabbitMQ and Trino to S3; strengthened unit and integration testing with **Jest and Cypress** for weekly releases.",
-        "Maintained **99.95% production uptime** in high-traffic environments by architecting health checks, distributed tracing, and automated failover recovery across microservices."
+        "Built **React 18/TypeScript micro-frontend modules** (Audience Builder wizard, Manager CRUD/filters, and Folder Manager pagination/sharing) with **Redux Toolkit**, **SSE** real-time updates, and Nielsen GDS components; enabled tenant leads to manage team access without manual Jira requests.",
+        "Co-engineered an HTTP-streaming **MCP server** exposing **22 tool definitions** (including **10+ Zod-validated tools**) for audience APIs, reducing AI integration onboarding by **40%**; integrated **Langfuse** tracing and token-cost monitoring, reducing LLM token consumption by approximately **33%**.",
+        "Built asynchronous **FastAPI** workers processing **10K+ daily jobs** through RabbitMQ and Trino to S3; wrote **Jest** unit and integration tests across services and **Cypress** checks for weekly releases, improving code coverage and catching regressions early.",
+        "Maintained **99.95% production uptime** through health checks, distributed tracing, and automated failover recovery; automated **K8s** deployments via **CI/CD** using KaaS and configured stakeholder notifications after production releases."
       ]
     }
   ],

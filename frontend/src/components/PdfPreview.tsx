@@ -8,7 +8,6 @@ import {
   Check,
   Copy,
   ExternalLink,
-  ShieldCheck,
   Eye,
   FileText,
   FileCheck2,
@@ -17,7 +16,6 @@ import { TailoredResume } from "@/app/page";
 
 interface PdfPreviewProps {
   pdfBase64: string | null;
-  pageCount: number;
   latexSource?: string | null;
   tailoredData?: TailoredResume | null;
   downloadFilename?: string;
@@ -26,7 +24,6 @@ interface PdfPreviewProps {
 
 export default function PdfPreview({
   pdfBase64,
-  pageCount,
   latexSource,
   tailoredData,
   downloadFilename = "Sunny_Patel_Tailored_Resume.pdf",
