@@ -140,6 +140,19 @@ export default function PdfPreview({
     return <span dangerouslySetInnerHTML={{ __html: clean }} />;
   };
 
+  const skillCategories = [
+    { label: "Backend & AI:", items: tailoredData?.skills.backend_ai ?? [] },
+    { label: "Frontend:", items: tailoredData?.skills.frontend ?? [] },
+    { label: "Languages:", items: tailoredData?.skills.languages ?? [] },
+    { label: "Cloud & Data:", items: tailoredData?.skills.cloud_data ?? [] },
+    { label: "Practices:", items: tailoredData?.skills.practices ?? [] },
+  ]
+    .map(({ label, items }) => ({
+      label,
+      items: items.filter((item) => item.trim()),
+    }))
+    .filter(({ items }) => items.length > 0);
+
   if (!pdfBase64) {
     return (
       <div className="flex h-full min-h-[520px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center">
@@ -302,16 +315,12 @@ export default function PdfPreview({
                 </div>
                 <div className="w-full h-[0.8px] bg-[#0F2442] mb-1.5" />
                 <div className="grid grid-cols-[110px_1fr] gap-x-2 gap-y-0.5 text-[9.5px]">
-                  <span className="font-bold text-[#1A1A1A]">Backend & AI:</span>
-                  <span className="text-[#374151]">{tailoredData.skills.backend_ai.join(", ")}</span>
-                  <span className="font-bold text-[#1A1A1A]">Frontend:</span>
-                  <span className="text-[#374151]">{tailoredData.skills.frontend.join(", ")}</span>
-                  <span className="font-bold text-[#1A1A1A]">Languages:</span>
-                  <span className="text-[#374151]">{tailoredData.skills.languages.join(", ")}</span>
-                  <span className="font-bold text-[#1A1A1A]">Cloud & Data:</span>
-                  <span className="text-[#374151]">{tailoredData.skills.cloud_data.join(", ")}</span>
-                  <span className="font-bold text-[#1A1A1A]">Practices:</span>
-                  <span className="text-[#374151]">{tailoredData.skills.practices.join(", ")}</span>
+                  {skillCategories.map(({ label, items }) => (
+                    <React.Fragment key={label}>
+                      <span className="font-bold text-[#1A1A1A]">{label}</span>
+                      <span className="text-[#374151]">{items.join(", ")}</span>
+                    </React.Fragment>
+                  ))}
                 </div>
               </div>
 
@@ -331,6 +340,12 @@ export default function PdfPreview({
                       <span>{exp.role}</span>
                       <span>{exp.duration}</span>
                     </div>
+                    {exp.tech_stack?.trim() && (
+                      <div className="text-[8.3px] leading-[9.5px] mb-0.5">
+                        <span className="font-bold italic text-[#374151]">Tech:</span>{" "}
+                        <span className="italic text-[#374151]">{exp.tech_stack.trim()}</span>
+                      </div>
+                    )}
                     <ul className="space-y-0.5 text-[9.2px] text-[#1A1A1A]">
                       {exp.bullets.slice(0, 8).map((b, i) => (
                         <li key={i} className="flex items-start gap-1.5 leading-snug">

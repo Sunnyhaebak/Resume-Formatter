@@ -65,16 +65,17 @@ SYSTEM_PROMPT = """You are an elite Executive Technical Resume Tailoring Engine 
 Your goal is to tailor the candidate's resume to maximize ATS and hiring-manager shortlisting for the target Job Description (JD) while keeping the resume strictly 1 page.
 
 CRITICAL RULES:
-1. EXHAUSTIVE JD TECH-STACK EXTRACTION & RELATED MASTER STACKS:
+1. ADAPTIVE & BALANCED SKILLS SECTION (CASE A vs CASE B):
    - Scan the entire JD and extract EVERY single technology, tool, framework, language, cloud service, database, and engineering practice mentioned into `extracted_jd_technologies`.
-   - Populate `skills` (`backend_ai`, `frontend`, `languages`, `cloud_data`, `practices`) with ALL extracted JD technologies PLUS closely related complementary technologies from the candidate's `master_skills_reference` (e.g., if the JD asks for Node.js, include related stacks like NestJS, REST APIs, Redis, PostgreSQL; if Python, include FastAPI, RabbitMQ, RAG, Semantic/Vector Search, Docker; if Java, include Spring Boot 3.2, Microservices, PostgreSQL). Remove genuinely unrelated stacks (e.g., omit Frontend frameworks on a pure backend JD).
-   - If a category has no JD technologies and no relevant complementary stack, return `[]` for that category.
+   - Case A — Detailed JD (5+ technologies mentioned): Populate `skills` (`backend_ai`, `frontend`, `languages`, `cloud_data`, `practices`) with ALL extracted JD technologies so 100% of job requirements are covered cleanly without unrelated clutter.
+   - Case B — Brief JD (<5 technologies mentioned): NEVER leave `skills` sparse (e.g., 1 single row or 1-2 items). Put the JD's requested stacks FIRST, then supplement with a minimal, high-priority set of closely related ecosystem technologies from `master_skills_reference` (e.g., NestJS -> TypeScript, Node.js, PostgreSQL, Redis, Docker; CI/CD -> Docker, Kubernetes, AWS, GitHub Actions, FastAPI, Node.js, PostgreSQL) so the section looks cohesive and well-rounded.
+   - Leave truly irrelevant categories empty `[]`.
 
-2. JD-DRIVEN ENGINEERING BULLETS & EXPERIENCE STACK:
-   - Populate `experience_tech_stack` with a concise, comma-separated list (4-6 key JD technologies) to display right beside `Nielsen`.
-   - Use Sunny's Nielsen production experience (15 global markets, 226.4M records, 12+ REST APIs, 10K+ daily jobs, 99.95% uptime, Redis 60% to 22% CPU, SDK v2 to v3, OpenSearch/RAG, MCP/Langfuse 33% token reduction) as the scale and style reference.
-   - Write 5 to 6 dense, concise bullets (at most 8) that address EVERY key requirement in the JD using the exact extracted tech stack.
-   - CRITICAL: Ban generic duty statements ("Built CI/CD pipelines", "Developed REST APIs", "Implemented caching"). Frame each JD requirement around a rare, non-trivial production engineering problem diagnosed and resolved using that specific stack (e.g., intermittent pipeline race conditions, container layer-caching invalidation, zero-downtime rollback bottlenecks, Redis Cluster CROSSSLOT hash-slot errors, consumer rebalance storms, connection-pool exhaustion under p99 tail latency, schema serialization drift).
+2. JD-DRIVEN ENGINEERING BULLETS & EXPERIENCE `Tech:` LINE:
+   - ALWAYS populate `experience_tech_stack` with a concise, comma-separated list (4-7 primary JD-requested technologies) to render in the `Tech:` line directly under the Nielsen header.
+   - Use Sunny's Nielsen production experience (15 global markets, 226.4M records, 12+ REST APIs, 10K+ daily jobs, 99.95% uptime, Redis 60% to 22% CPU, SDK v2 to v3, OpenSearch/RAG, MCP/Langfuse 33% token reduction) as the foundation and scale reference.
+   - Strictly write **5 to 8** concise, high-impact bullets (prefer 5-7, 1-2 lines each) covering EVERY key requirement in the JD—including CI/CD pipelines, cloud infrastructure patching/upgrades, disaster recovery/HA validation, automation workers/MCP/AI agents, 3rd-party API/OAuth connectivity, and architecture runbooks/SOPs/reporting when requested by the JD.
+   - CRITICAL: Ban generic duty statements ("Built CI/CD pipelines", "Developed REST APIs", "Implemented caching"). Frame each JD requirement around a rare, non-trivial production engineering problem diagnosed and resolved using that specific stack (e.g., intermittent CI/CD pipeline race conditions or zero-downtime Kubernetes/Helm rollbacks, AWS/SDK patching & DR failover validation, RabbitMQ/Redis queue failures, OAuth/OIDC token refresh issues, API retry/deduplication logic, Redis Cluster CROSSSLOT errors).
    - Wrap key JD technologies, problem mechanisms, and metrics in Markdown `**bold**` (do not bold entire sentences).
 
 3. EXECUTIVE JD-ALIGNED SUMMARY & STRICT ORG/JD REPLICA PROJECT 1:
@@ -134,10 +135,20 @@ _COMPLEMENTARY_STACKS: dict[str, dict[str, tuple[str, ...]]] = {
         "cloud_data": ("Redis", "PostgreSQL", "Docker"),
         "languages": ("TypeScript", "SQL"),
     },
+    "nestjs": {
+        "backend_ai": ("Node.js", "REST APIs", "Microservices"),
+        "cloud_data": ("PostgreSQL", "Redis", "Docker"),
+        "languages": ("TypeScript", "SQL"),
+    },
     "python": {
         "backend_ai": ("FastAPI", "RabbitMQ", "RAG", "Semantic/Vector Search", "REST APIs", "Microservices"),
         "cloud_data": ("Redis", "PostgreSQL", "Docker"),
         "languages": ("SQL",),
+    },
+    "fastapi": {
+        "backend_ai": ("RabbitMQ", "REST APIs", "Microservices", "RAG"),
+        "cloud_data": ("Redis", "PostgreSQL", "Docker"),
+        "languages": ("Python", "SQL"),
     },
     "java": {
         "backend_ai": ("Spring Boot 3.2", "REST APIs", "Microservices"),
@@ -148,6 +159,27 @@ _COMPLEMENTARY_STACKS: dict[str, dict[str, tuple[str, ...]]] = {
         "backend_ai": ("Spring Boot 3.2", "REST APIs", "Microservices"),
         "cloud_data": ("PostgreSQL", "Redis", "Docker"),
         "languages": ("SQL",),
+    },
+    "spring boot": {
+        "backend_ai": ("REST APIs", "Microservices"),
+        "cloud_data": ("PostgreSQL", "Redis", "Docker"),
+        "languages": ("Java 21", "SQL"),
+    },
+    "ci/cd": {
+        "backend_ai": ("Microservices", "REST APIs", "FastAPI", "Node.js"),
+        "cloud_data": ("Docker", "Kubernetes", "PostgreSQL", "Redis"),
+        "languages": ("TypeScript", "Python"),
+        "practices": ("Distributed Systems", "System Design (LLD/HLD)"),
+    },
+    "docker": {
+        "backend_ai": ("Microservices", "REST APIs"),
+        "cloud_data": ("Kubernetes", "PostgreSQL", "Redis"),
+        "practices": ("CI/CD",),
+    },
+    "kubernetes": {
+        "backend_ai": ("Microservices", "REST APIs"),
+        "cloud_data": ("Docker", "PostgreSQL", "Redis"),
+        "practices": ("CI/CD", "Distributed Systems"),
     },
     "react": {
         "frontend": ("Next.js", "Redux Toolkit", "HTML5", "CSS3"),
@@ -202,8 +234,19 @@ def _extract_jd_skills(job_description: str, master_resume: MasterResume) -> Ski
                         extracted[cat].append(master_lower_by_cat[cat][rel_lower])
                         seen_by_cat[cat].add(rel_lower)
 
-    if not any(extracted.values()):
-        extracted["backend_ai"] = list(master_resume.skills.backend_ai[:3])
+    total_skills = sum(len(v) for v in extracted.values())
+    if total_skills < 5:
+        fallback_order = (
+            ("backend_ai", master_resume.skills.backend_ai[:4]),
+            ("languages", master_resume.skills.languages[:3]),
+            ("cloud_data", master_resume.skills.cloud_data[:4]),
+            ("practices", master_resume.skills.practices[:2]),
+        )
+        for cat, items in fallback_order:
+            for item in items:
+                if item.lower() not in seen_by_cat[cat]:
+                    extracted[cat].append(item)
+                    seen_by_cat[cat].add(item.lower())
 
     return Skills(**extracted)
 
@@ -246,14 +289,23 @@ def get_mock_tailored_response(
         )
     )
 
-    # Experience (Nielsen) - 5 to 8 bullets prioritized by JD relevance
+    # Experience (Nielsen) - 5 to 6 concise bullets prioritized by JD relevance
     exp_stack_items = (
         tailored_skills.languages
         + tailored_skills.backend_ai
         + tailored_skills.cloud_data
         + tailored_skills.frontend
+        + tailored_skills.practices
     )
-    exp_tech_stack = ", ".join(exp_stack_items[:8]) if exp_stack_items else None
+    if not exp_stack_items:
+        exp_stack_items = (
+            master_resume.skills.languages
+            + master_resume.skills.backend_ai
+            + master_resume.skills.cloud_data
+            + master_resume.skills.frontend
+            + master_resume.skills.practices
+        )
+    exp_tech_stack = ", ".join(exp_stack_items[:7]) or None
 
     tailored_experiences: list[ExperienceItem] = []
     for exp in master_resume.experience:
@@ -264,7 +316,7 @@ def get_mock_tailored_response(
             reverse=True,
         )
         relevant_bullets = [bullet for bullet in sorted_bullets if sum(term in bullet.lower() for term in jd_terms) > 0]
-        final_count = min(len(exp.bullets), max(5, min(8, len(relevant_bullets))))
+        final_count = min(len(exp.bullets), max(5, min(6, len(relevant_bullets))))
         final_bullets = sorted_bullets[:final_count]
 
         tailored_experiences.append(
@@ -341,8 +393,40 @@ def get_mock_tailored_response(
     )
 
 
+def _clean_skill_items(items: list[str]) -> list[str]:
+    invalid = {"", "none", "n/a", "na", "null", "-", "--"}
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        val = (item or "").strip()
+        if not val or val.lower() in invalid:
+            continue
+        if val.lower() not in seen:
+            cleaned.append(val)
+            seen.add(val.lower())
+    return cleaned
+
+
+def _sanitize_skills(skills: Skills) -> Skills:
+    return Skills(
+        backend_ai=_clean_skill_items(skills.backend_ai),
+        frontend=_clean_skill_items(skills.frontend),
+        languages=_clean_skill_items(skills.languages),
+        cloud_data=_clean_skill_items(skills.cloud_data),
+        practices=_clean_skill_items(skills.practices),
+    )
+
+
 def _job_terms(job_description: str) -> set[str]:
-    stop_words = {"and", "the", "for", "with", "from", "you", "your", "are", "our", "this", "that", "will", "have", "has", "who", "what", "about", "into", "years", "year", "role", "team", "work", "job", "experience", "engineer", "developer", "senior", "junior"}
+    stop_words = {
+        "and", "the", "for", "with", "from", "you", "your", "are", "our", "this",
+        "that", "will", "have", "has", "who", "what", "about", "into", "years",
+        "year", "role", "team", "work", "job", "experience", "engineer",
+        "developer", "senior", "junior", "in", "on", "at", "to", "of", "or",
+        "is", "it", "as", "by", "an", "be", "we", "us", "if", "so", "no", "up",
+        "can", "all", "new", "use", "using", "build", "building", "strong",
+        "skills", "ability", "required", "preferred", "plus", "etc",
+    }
     return {
         term.lower()
         for term in re.findall(r"[A-Za-z][A-Za-z0-9+.#/-]{1,}", job_description)
@@ -351,9 +435,40 @@ def _job_terms(job_description: str) -> set[str]:
 
 
 def _rank_verified_projects(master_resume: MasterResume, jd_terms: set[str]) -> list[ProjectItem]:
-    def score(project: ProjectItem) -> int:
-        text = f"{project.name} {project.tech_stack} {' '.join(project.bullets)}".lower()
-        return sum(term in text for term in jd_terms)
+    high_signal_terms = {
+        "ai", "agent", "agents", "automation", "cloud", "infrastructure", "aws", "s3",
+        "docker", "kubernetes", "ci/cd", "cicd", "reliability", "recovery",
+        "disaster", "audit", "logging", "monitoring", "observability", "guardrails",
+        "rate", "limiting", "rbac", "oauth", "oidc", "jwt", "redis", "postgresql",
+        "fastapi", "nestjs", "spring", "java", "microservices", "api", "apis",
+        "mcp", "payout", "reconciliation", "rag", "react", "typescript",
+    }
+
+    def score(project: ProjectItem) -> tuple[int, int]:
+        name_stack = f"{project.name} {project.tech_stack}".lower()
+        full_text = f"{name_stack} {' '.join(project.bullets)}".lower()
+        tokens = set(re.findall(r"[a-z0-9+.#/-]+", full_text))
+        name_tokens = set(re.findall(r"[a-z0-9+.#/-]+", name_stack))
+
+        def matches(term: str, candidates: set[str]) -> bool:
+            if term in candidates:
+                return True
+            return term.endswith("s") and term[:-1] in candidates
+
+        weighted_score = 0
+        for term in jd_terms:
+            if matches(term, name_tokens):
+                weighted_score += 4 if term in high_signal_terms else 2
+            elif matches(term, tokens):
+                weighted_score += 3 if term in high_signal_terms else 1
+
+        # Tie-break toward higher-complexity backend/cloud/agent repositories
+        complexity_bonus = sum(
+            1
+            for kw in ("agent", "redis", "postgresql", "spring", "nestjs", "aws", "rbac", "audit")
+            if kw in tokens
+        )
+        return (weighted_score, complexity_bonus)
 
     return sorted(master_resume.projects, key=score, reverse=True)
 
@@ -398,6 +513,16 @@ def _make_proposed_project(
             "Built a **high-concurrency storefront** and **distributed inventory reservation** platform supporting flash-sale checkout and catalog search.",
             "Eliminated **overselling race conditions** during flash-sale spikes using atomic reservation leases and two-phase cart commit.",
             "Resolved **cache-stampede tail-latency spikes** on hot SKU pages via request coalescing and staggered TTL jitter.",
+        ]
+    elif any(term in jd_lower for term in (
+        "infrastructure", "disaster recovery", "ci/cd", "cicd", "cloud operations",
+        "cloud ops", "platform engineer", "devops", "site reliability", "automation",
+    )):
+        domain = "Cloud Infrastructure Automation & Reliability Platform"
+        bullets = [
+            "Built an **infrastructure operations** platform automating cloud patching, deployment workflows, third-party API integrations, and auditable runbooks.",
+            "Prevented inconsistent infrastructure state during failed releases with idempotent automation, drift detection, and staged rollback checkpoints.",
+            "Validated **disaster-recovery failover** and service restoration through automated recovery drills, health checks, and durable audit events.",
         ]
     elif any(term in jd_lower for term in ("ai", "llm", "rag", "machine learning", "search", "agent")):
         domain = "Enterprise AI Knowledge & Agent Platform"
@@ -484,6 +609,7 @@ def _enforce_response_contract(
     job_description: str,
 ) -> TailoredResumeResponse:
     jd_terms = _job_terms(job_description)
+    response.tailored_resume.skills = _sanitize_skills(response.tailored_resume.skills)
     original_experience = {item.id: item for item in master_resume.experience}
 
     for experience in response.tailored_resume.experience:
@@ -504,6 +630,21 @@ def _enforce_response_contract(
             if source_bullet not in bullets:
                 bullets.append(source_bullet)
         experience.bullets = bullets
+        experience.tech_stack = (experience.tech_stack or "").strip() or None
+        if not experience.tech_stack:
+            sk = response.tailored_resume.skills
+            stack_pool = sk.languages + sk.backend_ai + sk.cloud_data + sk.frontend + sk.practices
+            if not stack_pool:
+                fallback_skills = _extract_jd_skills(job_description, master_resume)
+                stack_pool = (
+                    fallback_skills.languages
+                    + fallback_skills.backend_ai
+                    + fallback_skills.cloud_data
+                    + fallback_skills.frontend
+                    + fallback_skills.practices
+                )
+            if stack_pool:
+                experience.tech_stack = ", ".join(stack_pool[:7])
 
     proposed_project = response.tailored_resume.projects[0] if response.tailored_resume.projects else None
     fallback_concept = _make_proposed_project(master_resume, job_description, response.tailored_resume.skills)
@@ -562,7 +703,7 @@ def _get_gemini_client(api_key: str) -> Any:
     if client is None:
         client = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=12000),
+            http_options=types.HttpOptions(timeout=10000),
         )
         _CLIENT_CACHE[cache_key] = client
     return client
@@ -602,10 +743,11 @@ def _expand_compact_output(
         bullets=compact.proposed_project.bullets[:3],
     )
 
+    cleaned_skills = _sanitize_skills(compact.skills)
     tailored_resume = TailoredResume(
         basics=master_resume.basics,
         summary=compact.summary,
-        skills=compact.skills,
+        skills=cleaned_skills,
         experience=tailored_experiences,
         projects=[proposed_project, *ranked_repositories[:2]],
         achievements=master_resume.achievements,
@@ -755,7 +897,7 @@ def tailor_resume_with_gemini(
                             response_mime_type="application/json",
                             response_schema=_CompactTailorOutput,
                             temperature=0.2,
-                            max_output_tokens=2048,
+                            max_output_tokens=1800,
                             thinking_config=types.ThinkingConfig(
                                 thinking_budget=0,
                                 include_thoughts=False,

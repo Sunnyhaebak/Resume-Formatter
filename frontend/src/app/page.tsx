@@ -49,6 +49,7 @@ export interface ExperienceItem {
   role: string;
   duration: string;
   location: string;
+  tech_stack?: string | null;
   bullets: string[];
 }
 

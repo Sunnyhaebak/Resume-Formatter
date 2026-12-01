@@ -30,6 +30,7 @@ from app.llm_service import (
     get_mock_tailored_response,
     tailor_resume_with_gemini,
 )
+from app.reportlab_renderer import generate_reportlab_pdf
 
 
 def test_latex_special_character_escaping():
@@ -334,7 +335,21 @@ def test_jd_exclusive_skill_extraction_and_empty_row_hiding():
     rendered_tex = render_latex(result.tailored_resume)
     assert r"\textbf{Frontend}" not in rendered_tex
     assert r"\textbf{Languages}" in rendered_tex
-    assert r"\textbf{Nielsen}} {\fontsize{8.3}{9.5}\selectfont\textcolor{pipeGray}{$|$}" in rendered_tex
+    assert r"\textbf{\color{techGray}Tech:}" in rendered_tex
+    assert result.tailored_resume.experience[0].tech_stack in rendered_tex
+
+    brief_res = get_mock_tailored_response(master, "Looking for a Backend Engineer with CI/CD.")
+    brief_skills = brief_res.tailored_resume.skills
+    total_brief = (
+        len(brief_skills.backend_ai)
+        + len(brief_skills.frontend)
+        + len(brief_skills.languages)
+        + len(brief_skills.cloud_data)
+        + len(brief_skills.practices)
+    )
+    assert total_brief >= 5
+    assert "CI/CD" in brief_skills.practices
+    assert brief_res.tailored_resume.experience[0].tech_stack is not None
 
 
 def test_gemini_compact_schema_expands_and_reuses_client(monkeypatch):
@@ -415,3 +430,34 @@ def test_gemini_compact_schema_expands_and_reuses_client(monkeypatch):
     assert "Go" in (org_mock.tailored_resume.experience[0].tech_stack or "")
     assert "Kafka" in (org_mock.tailored_resume.experience[0].tech_stack or "")
     assert "PostgreSQL" in (org_mock.tailored_resume.experience[0].tech_stack or "")
+
+
+def test_cloud_automation_agent_jd_project_ranking_and_no_blank_skill_rows():
+    master = load_default_master_resume()
+    jd = (
+        "Cloud & Platform Engineer: CI/CD pipelines, AWS infrastructure patching, "
+        "disaster recovery, Docker, Kubernetes, RabbitMQ, Redis, PostgreSQL, "
+        "AI agents, third-party API connectivity, and SOP technical documentation."
+    )
+
+    result = get_mock_tailored_response(master, jd)
+    verified_repos = result.tailored_resume.projects[1:3]
+    repo_names = [p.name for p in verified_repos]
+
+    assert "Cloud Infrastructure Automation" in result.tailored_resume.projects[0].name
+    assert repo_names[0] == "AI Agent Platform"
+    assert "AI Agent Platform" in repo_names
+    assert "Peppermint Robotics Fleet Command Dashboard" not in repo_names
+    assert 5 <= len(result.tailored_resume.experience[0].bullets) <= 8
+    assert result.tailored_resume.experience[0].tech_stack
+
+    # Verify blank/placeholder strings in frontend never render a blank row
+    result.tailored_resume.skills.frontend = ["", "None"]
+    contracted = _enforce_response_contract(result, master, jd)
+    assert contracted.tailored_resume.skills.frontend == []
+    rendered_tex = render_latex(contracted.tailored_resume)
+    assert r"\textbf{Frontend}" not in rendered_tex
+
+    reportlab_text = PdfReader(io.BytesIO(generate_reportlab_pdf(contracted.tailored_resume))).pages[0].extract_text()
+    assert "Frontend:" not in reportlab_text
+    assert "Tech:" in reportlab_text

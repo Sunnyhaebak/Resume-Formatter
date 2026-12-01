@@ -116,6 +116,11 @@ def render_latex(tailored_resume: TailoredResume) -> str:
     env = get_jinja_env()
     template = env.get_template("resume_template.tex")
     sanitized_data = sanitize_for_latex(tailored_resume)
+    if isinstance(sanitized_data, dict) and isinstance(sanitized_data.get("skills"), dict):
+        sanitized_data["skills"] = {
+            k: [item for item in (v or []) if isinstance(item, str) and item.strip()]
+            for k, v in sanitized_data["skills"].items()
+        }
     rendered = template.render(**sanitized_data)
     return rendered
 
