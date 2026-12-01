@@ -30,7 +30,7 @@ _CLIENT_CACHE: dict[tuple[str, int], Any] = {}
 
 
 class _CompactProposedProject(BaseModel):
-    name: str = Field(description="Replica project title matching the target organization's core product or JD domain, ending with '(Proposed Concept)'")
+    name: str = Field(description="Replica project title matching the target organization's core product or JD domain (do NOT append '(Proposed Concept)').")
     tech_stack: str = Field(description="Comma-separated JD-preferred technologies used in this replica project")
     bullets: list[str] = Field(description="Exactly 3 concise bullets: (1) what the platform builds/does, (2) a rare production/scaling problem faced and resolved, (3) a second non-trivial reliability/concurrency problem solved. Do NOT repeat the tech_stack list in bullets.")
 
@@ -46,10 +46,10 @@ class _CompactTailorOutput(BaseModel):
         description="2-3 line professional summary tailored to the JD with **bold** keywords and verified Nielsen scale."
     )
     skills: Skills = Field(
-        description="Populated EXCLUSIVELY with technologies extracted from the JD. Leave unmatched categories empty []."
+        description="Populated with ALL extracted JD technologies PLUS closely related complementary stacks from the candidate's master skills. Leave truly irrelevant categories empty []."
     )
     experience_tech_stack: str = Field(
-        description="Comma-separated JD-aligned tech stack applied in the Nielsen experience section (mirrors the JD's preferred stack)."
+        description="Concise comma-separated list (4-6 key JD technologies) applied in the Nielsen experience header."
     )
     experience_bullets: list[str] = Field(
         description="5 to 6 (max 8) concise Nielsen bullets rewritten around JD requirements in rare production problem-solving style."
@@ -65,13 +65,13 @@ SYSTEM_PROMPT = """You are an elite Executive Technical Resume Tailoring Engine 
 Your goal is to tailor the candidate's resume to maximize ATS and hiring-manager shortlisting for the target Job Description (JD) while keeping the resume strictly 1 page.
 
 CRITICAL RULES:
-1. EXHAUSTIVE & EXCLUSIVE JD TECH-STACK EXTRACTION:
-   - Scan the entire JD and extract EVERY single technology, tool, framework, language, cloud service, database, and engineering practice mentioned into `extracted_jd_technologies` — do not miss any requested skill.
-   - Populate `skills` (`backend_ai`, `frontend`, `languages`, `cloud_data`, `practices`) using ONLY the extracted JD technologies. Remove unrelated technologies from the master profile so the skills section is 100% focused on the JD.
-   - If the JD mentions no technologies for a category (e.g., `frontend` on a pure backend role), return `[]` for that category.
+1. EXHAUSTIVE JD TECH-STACK EXTRACTION & RELATED MASTER STACKS:
+   - Scan the entire JD and extract EVERY single technology, tool, framework, language, cloud service, database, and engineering practice mentioned into `extracted_jd_technologies`.
+   - Populate `skills` (`backend_ai`, `frontend`, `languages`, `cloud_data`, `practices`) with ALL extracted JD technologies PLUS closely related complementary technologies from the candidate's `master_skills_reference` (e.g., if the JD asks for Node.js, include related stacks like NestJS, REST APIs, Redis, PostgreSQL; if Python, include FastAPI, RabbitMQ, RAG, Semantic/Vector Search, Docker; if Java, include Spring Boot 3.2, Microservices, PostgreSQL). Remove genuinely unrelated stacks (e.g., omit Frontend frameworks on a pure backend JD).
+   - If a category has no JD technologies and no relevant complementary stack, return `[]` for that category.
 
 2. JD-DRIVEN ENGINEERING BULLETS & EXPERIENCE STACK:
-   - Populate `experience_tech_stack` with a concise, comma-separated list of the JD's primary technologies applied in the experience bullets.
+   - Populate `experience_tech_stack` with a concise, comma-separated list (4-6 key JD technologies) to display right beside `Nielsen`.
    - Use Sunny's Nielsen production experience (15 global markets, 226.4M records, 12+ REST APIs, 10K+ daily jobs, 99.95% uptime, Redis 60% to 22% CPU, SDK v2 to v3, OpenSearch/RAG, MCP/Langfuse 33% token reduction) as the scale and style reference.
    - Write 5 to 6 dense, concise bullets (at most 8) that address EVERY key requirement in the JD using the exact extracted tech stack.
    - CRITICAL: Ban generic duty statements ("Built CI/CD pipelines", "Developed REST APIs", "Implemented caching"). Frame each JD requirement around a rare, non-trivial production engineering problem diagnosed and resolved using that specific stack (e.g., intermittent pipeline race conditions, container layer-caching invalidation, zero-downtime rollback bottlenecks, Redis Cluster CROSSSLOT hash-slot errors, consumer rebalance storms, connection-pool exhaustion under p99 tail latency, schema serialization drift).
@@ -82,7 +82,7 @@ CRITICAL RULES:
    - PROJECT 1 (`proposed_project`) MUST BE COMPLETELY INDEPENDENT of Sunny's GitHub repositories and past work — do NOT reuse or adapt any GitHub project.
    - Analyze `target_organization` (from the metadata or JD text) and understand what that organization builds and does; design Project 1 as a **functional architectural replica of that organization's core product/platform** using the JD's exact tech stack.
    - If no organization name is provided in the JD, strictly analyze the JD's domain, workflows, and preferred stacks and design a domain-accurate replica project using ALL preferred stacks from the JD.
-   - Project 1's `name` MUST end with `(Proposed Concept)` and its `bullets` MUST contain **exactly 3 concise bullets**:
+   - Do NOT append `(Proposed Concept)` to Project 1's `name`. Its `bullets` MUST contain **exactly 3 concise bullets**:
      1) What the platform/replica builds and its core domain workflow.
      2) A rare, non-trivial engineering problem faced in the platform and how it was resolved.
      3) A second concrete scaling, concurrency, or reliability problem solved.
@@ -128,6 +128,42 @@ def _match_tech_in_text(tech: str, text_lower: str) -> bool:
     return bool(re.search(pattern, text_lower))
 
 
+_COMPLEMENTARY_STACKS: dict[str, dict[str, tuple[str, ...]]] = {
+    "node.js": {
+        "backend_ai": ("NestJS", "REST APIs", "Microservices"),
+        "cloud_data": ("Redis", "PostgreSQL", "Docker"),
+        "languages": ("TypeScript", "SQL"),
+    },
+    "python": {
+        "backend_ai": ("FastAPI", "RabbitMQ", "RAG", "Semantic/Vector Search", "REST APIs", "Microservices"),
+        "cloud_data": ("Redis", "PostgreSQL", "Docker"),
+        "languages": ("SQL",),
+    },
+    "java": {
+        "backend_ai": ("Spring Boot 3.2", "REST APIs", "Microservices"),
+        "cloud_data": ("PostgreSQL", "Redis", "Docker"),
+        "languages": ("SQL",),
+    },
+    "java 21": {
+        "backend_ai": ("Spring Boot 3.2", "REST APIs", "Microservices"),
+        "cloud_data": ("PostgreSQL", "Redis", "Docker"),
+        "languages": ("SQL",),
+    },
+    "react": {
+        "frontend": ("Next.js", "Redux Toolkit", "HTML5", "CSS3"),
+        "languages": ("TypeScript", "JavaScript"),
+    },
+    "next.js": {
+        "frontend": ("React", "Redux Toolkit", "HTML5", "CSS3"),
+        "languages": ("TypeScript", "JavaScript"),
+    },
+    "go": {
+        "backend_ai": ("Microservices", "REST APIs"),
+        "cloud_data": ("Redis", "PostgreSQL", "Docker"),
+    },
+}
+
+
 def _extract_jd_skills(job_description: str, master_resume: MasterResume) -> Skills:
     jd_lower = job_description.lower()
     extracted: dict[str, list[str]] = {cat: [] for cat in _TECH_CATALOG}
@@ -139,17 +175,32 @@ def _extract_jd_skills(job_description: str, master_resume: MasterResume) -> Ski
         "cloud_data": master_resume.skills.cloud_data,
         "practices": master_resume.skills.practices,
     }
+    master_lower_by_cat = {
+        cat: {item.lower(): item for item in items}
+        for cat, items in master_by_cat.items()
+    }
+    seen_by_cat: dict[str, set[str]] = {cat: set() for cat in _TECH_CATALOG}
 
     for cat, catalog_items in _TECH_CATALOG.items():
-        seen_lower: set[str] = set()
         candidates = list(catalog_items) + list(master_by_cat.get(cat, []))
         for item in candidates:
             item_lower = item.lower()
-            if item_lower in seen_lower:
+            if item_lower in seen_by_cat[cat]:
                 continue
             if _match_tech_in_text(item, jd_lower):
                 extracted[cat].append(item)
-                seen_lower.add(item_lower)
+                seen_by_cat[cat].add(item_lower)
+
+    # Add closely related complementary stacks from the candidate's saved master profile
+    all_matched_lower = {item.lower() for items in extracted.values() for item in items}
+    for trigger, related_map in _COMPLEMENTARY_STACKS.items():
+        if trigger in all_matched_lower:
+            for cat, related_items in related_map.items():
+                for rel in related_items:
+                    rel_lower = rel.lower()
+                    if rel_lower in master_lower_by_cat[cat] and rel_lower not in seen_by_cat[cat]:
+                        extracted[cat].append(master_lower_by_cat[cat][rel_lower])
+                        seen_by_cat[cat].add(rel_lower)
 
     if not any(extracted.values()):
         extracted["backend_ai"] = list(master_resume.skills.backend_ai[:3])
@@ -378,7 +429,7 @@ def _make_proposed_project(
 
     return ProjectItem(
         id="proj-jd-concept",
-        name=f"{title_prefix}{domain} (Proposed Concept)",
+        name=f"{title_prefix}{domain}",
         tech_stack=tech_stack,
         link="",
         bullets=bullets,
@@ -457,18 +508,11 @@ def _enforce_response_contract(
     proposed_project = response.tailored_resume.projects[0] if response.tailored_resume.projects else None
     fallback_concept = _make_proposed_project(master_resume, job_description, response.tailored_resume.skills)
     if proposed_project:
-        claim_text = " ".join(proposed_project.bullets)
-        has_proposed_label = "proposed concept" in proposed_project.name.lower()
-        looks_like_completed_claim = bool(
-            re.search(r"\b(built|implemented|deployed|achieved|processed|reduced|increased)\b", claim_text, re.I)
-            and not has_proposed_label
-        )
-        if looks_like_completed_claim:
+        if proposed_project.id == "invented" and not proposed_project.link.startswith("https://github.com/"):
             proposed_project = fallback_concept
         else:
             proposed_project.id = "proj-jd-concept"
-            if not has_proposed_label:
-                proposed_project.name = f"{proposed_project.name} (Proposed Concept)"
+            proposed_project.name = re.sub(r"\s*\(Proposed Concept\)\s*$", "", proposed_project.name, flags=re.I).strip()
             proposed_project.link = ""
     else:
         proposed_project = fallback_concept
@@ -548,9 +592,7 @@ def _expand_compact_output(
             )
         )
 
-    prop_name = compact.proposed_project.name.strip()
-    if "proposed concept" not in prop_name.lower():
-        prop_name = f"{prop_name} (Proposed Concept)"
+    prop_name = re.sub(r"\s*\(Proposed Concept\)\s*$", "", compact.proposed_project.name.strip(), flags=re.I).strip()
 
     proposed_project = ProjectItem(
         id="proj-jd-concept",
@@ -662,10 +704,10 @@ def tailor_resume_with_gemini(
 
         rules = [
             "Exhaustive JD Tech Extraction: extract EVERY technology, tool, framework, language, database, cloud service, and practice from target_job_description into extracted_jd_technologies.",
-            "Exclusive Skills: populate skills categories using ONLY extracted JD technologies (remove unrelated master skills; leave unmatched categories as []).",
-            "Experience Stack & Rare Problem-Solving Bullets: set experience_tech_stack to the JD's preferred stack, and write 5-6 concise Nielsen bullets (max 8) addressing every key JD requirement using that exact stack framed around rare non-trivial production issues diagnosed and resolved.",
+            "Skills (JD + Related Master Stacks): populate skills categories with ALL extracted JD technologies PLUS closely related complementary stacks from master_skills_reference (e.g., Node.js -> NestJS, Redis, PostgreSQL; Python -> FastAPI, RabbitMQ, RAG, Semantic/Vector Search). Omit unrelated categories ([]).",
+            "Experience Stack & Rare Problem-Solving Bullets: set experience_tech_stack to 4-6 key JD technologies to show beside Nielsen, and write 5-6 concise bullets (max 8) addressing every key JD requirement using that exact stack framed around rare non-trivial production issues diagnosed and resolved.",
             "Bold emphasis: wrap key JD technologies, problem mechanisms, and metrics in **markdown bold**.",
-            "Project 1 (Strict Org/JD Replica): completely independent of GitHub repos; analyze target_organization (or JD domain if org is absent) and build a replica of what that organization does using ALL preferred JD stacks, ending name with '(Proposed Concept)', with 3 concise bullets (what the platform builds + 2 rare engineering problems solved; do NOT repeat tech_stack in bullets).",
+            "Project 1 (Strict Org/JD Replica): completely independent of GitHub repos; analyze target_organization (or JD domain if org is absent) and build a replica of what that organization does using ALL preferred JD stacks. Do NOT append '(Proposed Concept)' to the name, and write 3 concise bullets (what the platform builds + 2 rare engineering problems solved; do NOT repeat tech_stack in bullets).",
             "Single page: keep summary (2-3 lines) and every bullet tight so the full resume fits on 1 page.",
         ]
         if trim_percentage > 0:
@@ -675,6 +717,7 @@ def tailor_resume_with_gemini(
 
         compact_context = {
             "summary": master_resume.summary,
+            "master_skills_reference": master_resume.skills.model_dump(),
             "experience_reference": [
                 {
                     "company": exp.company,

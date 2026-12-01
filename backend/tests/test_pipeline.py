@@ -261,7 +261,8 @@ def test_mock_tailoring_ranks_spring_project_from_verified_catalog():
         "Java 21 Spring Boot backend engineer requiring CRM, JWT, RBAC, and microservices.",
     )
 
-    assert result.tailored_resume.projects[0].name.endswith("(Proposed Concept)")
+    assert result.tailored_resume.projects[0].id == "proj-jd-concept"
+    assert "(Proposed Concept)" not in result.tailored_resume.projects[0].name
     assert result.tailored_resume.projects[1].name == "Multi-Tenant SaaS CRM"
     assert result.tailored_resume.projects[1].link.startswith("https://github.com/Sunnyhaebak/")
 
@@ -281,7 +282,8 @@ def test_gemini_contract_keeps_proposed_project_and_verified_github_projects():
 
     result = _enforce_response_contract(response, master, job_description)
 
-    assert result.tailored_resume.projects[0].name.endswith("(Proposed Concept)")
+    assert result.tailored_resume.projects[0].id == "proj-jd-concept"
+    assert "(Proposed Concept)" not in result.tailored_resume.projects[0].name
     assert all(
         project.link.startswith("https://github.com/Sunnyhaebak/")
         for project in result.tailored_resume.projects[1:]
@@ -313,13 +315,16 @@ def test_template_preserves_markdown_bold_for_experience_metrics():
 
 def test_jd_exclusive_skill_extraction_and_empty_row_hiding():
     master = load_default_master_resume()
-    jd = "Backend Engineer needing Go, Kafka, Terraform, Kubernetes, and PostgreSQL."
+    jd = "Backend Engineer needing Python, Kafka, Terraform, Kubernetes, and PostgreSQL."
 
     result = get_mock_tailored_response(master, jd)
     skills = result.tailored_resume.skills
 
-    assert "Go" in skills.languages
+    assert "Python" in skills.languages
     assert "Kafka" in skills.backend_ai
+    assert "FastAPI" in skills.backend_ai
+    assert "RabbitMQ" in skills.backend_ai
+    assert "Redis" in skills.cloud_data
     assert "Terraform" in skills.cloud_data
     assert "Kubernetes" in skills.cloud_data
     assert "PostgreSQL" in skills.cloud_data
@@ -329,6 +334,7 @@ def test_jd_exclusive_skill_extraction_and_empty_row_hiding():
     rendered_tex = render_latex(result.tailored_resume)
     assert r"\textbf{Frontend}" not in rendered_tex
     assert r"\textbf{Languages}" in rendered_tex
+    assert r"\textbf{Nielsen}} {\fontsize{8.3}{9.5}\selectfont\textcolor{pipeGray}{$|$}" in rendered_tex
 
 
 def test_gemini_compact_schema_expands_and_reuses_client(monkeypatch):
@@ -355,7 +361,7 @@ def test_gemini_compact_schema_expands_and_reuses_client(monkeypatch):
             "Mitigated dead-letter poison-pill loops in **Kafka** ingestion pipelines processing **10K+ daily jobs**.",
         ],
         "proposed_project": {
-            "name": "Event-Driven Telemetry Gateway (Proposed Concept)",
+            "name": "Event-Driven Telemetry Gateway",
             "tech_stack": "Go, Kafka, Kubernetes, PostgreSQL",
             "bullets": [
                 "Architected a high-throughput telemetry ingestion platform routing multi-tenant event streams with idempotent sinks.",
@@ -392,7 +398,7 @@ def test_gemini_compact_schema_expands_and_reuses_client(monkeypatch):
     assert res1.tailored_resume.skills.languages == ["Go"]
     assert res1.tailored_resume.experience[0].tech_stack == "Go, Kafka, Kubernetes, PostgreSQL, CI/CD"
     assert len(res1.tailored_resume.experience[0].bullets) == 5
-    assert res1.tailored_resume.projects[0].name.endswith("(Proposed Concept)")
+    assert "(Proposed Concept)" not in res1.tailored_resume.projects[0].name
     assert len(res1.tailored_resume.projects[0].bullets) == 3
     assert len(res1.tailored_resume.projects) == 3
     assert res2.tailored_resume.skills.backend_ai == ["Kafka"]
@@ -406,4 +412,6 @@ def test_gemini_compact_schema_expands_and_reuses_client(monkeypatch):
         organization_name="Stripe",
     )
     assert "Stripe-Style" in org_mock.tailored_resume.projects[0].name
-    assert org_mock.tailored_resume.experience[0].tech_stack == "Go, Kafka, PostgreSQL"
+    assert "Go" in (org_mock.tailored_resume.experience[0].tech_stack or "")
+    assert "Kafka" in (org_mock.tailored_resume.experience[0].tech_stack or "")
+    assert "PostgreSQL" in (org_mock.tailored_resume.experience[0].tech_stack or "")

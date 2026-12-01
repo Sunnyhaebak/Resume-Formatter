@@ -197,13 +197,16 @@ def generate_reportlab_pdf(tailored_resume: TailoredResume) -> bytes:
     # 4. Experience (Nielsen - up to five JD-matched bullets)
     add_section("EXPERIENCE")
     for exp in tailored_resume.experience:
+        company_html = f"<b>{clean_latex_markup_for_reportlab(exp.company)}</b>"
+        if exp.tech_stack:
+            company_html += f' <font color="#666666">|</font> <b><font size="8.3" color="#374151">{clean_latex_markup_for_reportlab(exp.tech_stack)}</font></b>'
         exp_table = [
-            [Paragraph(f"<b>{clean_latex_markup_for_reportlab(exp.company)}</b>", body_style),
+            [Paragraph(company_html, body_style),
              Paragraph(f"<b>{clean_latex_markup_for_reportlab(exp.location)}</b>", ParagraphStyle("ER", parent=body_style, alignment=2))],
             [Paragraph(f'<i><font color="#2D3748">{clean_latex_markup_for_reportlab(exp.role)}</font></i>', body_style),
              Paragraph(f'<i><font color="#2D3748">{clean_latex_markup_for_reportlab(exp.duration)}</font></i>', ParagraphStyle("EDR", parent=body_style, alignment=2))]
         ]
-        et = Table(exp_table, colWidths=[296, 255.52])
+        et = Table(exp_table, colWidths=[410, 141.52])
         et.setStyle(TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
@@ -212,9 +215,6 @@ def generate_reportlab_pdf(tailored_resume: TailoredResume) -> bytes:
             ("RIGHTPADDING", (0, 0), (-1, -1), 0),
         ]))
         story.append(et)
-        if exp.tech_stack:
-            story.append(Spacer(1, 0.5))
-            story.append(Paragraph(f'<b><font color="#374151">{clean_latex_markup_for_reportlab(exp.tech_stack)}</font></b>', ParagraphStyle("ExpStack", parent=body_style, fontSize=8.3, leading=9.5)))
         story.append(Spacer(1, 1))
 
         # Enforce a concise five-bullet maximum

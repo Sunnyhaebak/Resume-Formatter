@@ -125,18 +125,14 @@
 <% for exp in experience %>
 \noindent
 \begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}r@{}}
-{\fontsize{9.0}{9.8}\selectfont\textbf{<< exp.company >>}} &
+{\fontsize{9.0}{9.8}\selectfont\textbf{<< exp.company >>}}<% if exp.tech_stack %> {\fontsize{8.3}{9.5}\selectfont\textcolor{pipeGray}{$|$} \textbf{\color{techGray}<< exp.tech_stack >>}}<% endif %> &
 {\fontsize{9.0}{9.8}\selectfont\textbf{<< exp.location >>}} \\[-2.5pt]
 
 {\fontsize{8.6}{9.5}\selectfont\textit{\color{subItalic}<< exp.role >>}} &
 {\fontsize{8.6}{9.5}\selectfont\textit{\color{subItalic}<< exp.duration >>}}
 \end{tabular*}
 
-<% if exp.tech_stack %>
-{\fontsize{8.3}{9.5}\selectfont\textbf{\color{techGray}<< exp.tech_stack >>}}\\[0.5pt]
-<% else %>
 \vspace{-2pt}
-<% endif %>
 
 \begin{itemize}\fontsize{8.7}{10.2}\selectfont
   <% for bullet in exp.bullets %>
